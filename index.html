@@ -303,7 +303,9 @@ textarea{width:100%;min-height:46px;border:1px solid #cfd6d8;border-radius:9px;p
 // =====================================================================
 // SETTINGS (Dipanshu can change these)
 // =====================================================================
-const TOOL_VERSION = "2.0";
+const TOOL_VERSION = "2.1";
+// Paste your Google Apps Script web app URL here (ends in /exec). Empty = offline mode (files + Export).
+const BACKEND_URL = "";
 // The admin PIN is stored only as a hash. Dipanshu can change it on the admin page.
 const PIN_HASH = "379092ad";
 const CODE_SECRET = String.fromCharCode.apply(null, [57, 56, 119, 50, 51, 52, 61, 54, 51, 41, 50, 119, 104, 106, 104, 108].map(c => c ^ 0x5a));
@@ -528,12 +530,96 @@ function newProfile(name){
 function loadProfile(name){ try { return JSON.parse(localStorage.getItem(LS + "p:" + name) || "null"); } catch(e){ return null; } }
 function save(){
   if (!P) return;
-  try { localStorage.setItem(LS + "p:" + P.name, JSON.stringify(P)); if ($("saveState")) $("saveState").textContent = "saved " + new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}); }
+  try { localStorage.setItem(LS + "p:" + P.name, JSON.stringify(P)); if ($("saveState")) $("saveState").textContent = "saved " + new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}); renderSync(); }
   catch(e){ if ($("saveState")) $("saveState").textContent = "⚠ browser storage full: Export now"; }
 }
 function saveData(kind, obj){ localStorage.setItem(LS + "d:" + P.name + ":" + kind, JSON.stringify(obj)); }
 function loadData(kind){ try { return JSON.parse(localStorage.getItem(LS + "d:" + P.name + ":" + kind) || "null"); } catch(e){ return null; } }
-function logEvent(ev){ P.log.push({t:new Date().toISOString(), ev}); if (P.log.length > 500) P.log.shift(); }
+function logEvent(ev, detail){ const e = {t:new Date().toISOString(), ev, detail:detail || ""}; P.log.push(e); if (P.log.length > 500) P.log.shift(); if (apiUrl()){ outbox().events.push(e); scheduleFlush(); } }
+
+// =====================================================================
+// BACKEND (Google Sheet + Apps Script): live tracking for the admin
+// =====================================================================
+(function(){ const q = new URLSearchParams(location.search).get("api"); if (q && /^https:\/\/script\.google(usercontent)?\.com\//.test(q)) localStorage.setItem(LS + "api", q); })();
+function apiUrl(){ return localStorage.getItem(LS + "api") || BACKEND_URL || ""; }
+let netState = "idle";   // idle | ok | offline | auth
+async function api(action, payload){
+  const url = apiUrl(); if (!url) throw new Error("No server set");
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 30000);
+  let res;
+  try { res = await fetch(url, {method:"POST", body:JSON.stringify(Object.assign({action}, payload || {})), signal:ctl.signal, redirect:"follow"}); }
+  catch(e){ netState = "offline"; renderSync(); const err = new Error("Can't reach the server (internet?)"); err.net = true; throw err; }
+  finally { clearTimeout(tm); }
+  let j; try { j = await res.json(); } catch(e){ netState = "offline"; renderSync(); const err = new Error("Server gave a bad answer"); err.net = true; throw err; }
+  if (!j.ok){ if (/^AUTH/.test(j.error || "")) { netState = "auth"; renderSync(); } throw new Error(String(j.error || "Server error").replace(/^AUTH:\s*/, "")); }
+  netState = "ok"; renderSync(); return j;
+}
+function who(){ return {name:P.name, token:P.token || ""}; }
+function outbox(){ if (!P.outbox) P.outbox = {items:[], events:[]}; return P.outbox; }
+function pending(){ return P && P.outbox ? P.outbox.items.length + P.outbox.events.length : 0; }
+function stageText(){
+  if (!P) return "";
+  if (P.main) return "main " + mainCountOriginal() + "/" + P.main.nItems;
+  const q = P.qual;
+  if (q.status !== "none") return "test " + q.status;
+  if (q.attempts.length) return "test in progress";
+  if (P.drill.done) return "ready for test";
+  if (P.examples.done) return "drill";
+  if (P.lessons >= LESSONS.length) return "worked examples";
+  return "tutorial " + P.lessons + "/" + LESSONS.length;
+}
+let flushing = false, flushTimer = null;
+function scheduleFlush(ms){ clearTimeout(flushTimer); flushTimer = setTimeout(flush, ms == null ? 1500 : ms); }
+async function flush(){
+  if (!apiUrl() || !P || !P.token || flushing) return;
+  const ob = outbox();
+  flushing = true;
+  try {
+    const items = ob.items.slice(0, 300), events = ob.events.slice(0, 200);
+    const j = await api("sync", Object.assign(who(), {items, events, stage:stageText()}));
+    ob.items.splice(0, items.length); ob.events.splice(0, events.length);
+    applyFlags(j.flags); save();
+    if (pending()) scheduleFlush(300);
+  } catch(e){ scheduleFlush(30000); }
+  finally { flushing = false; renderSync(); }
+}
+setInterval(() => { if (P && apiUrl()) flush(); }, 60000);
+window.addEventListener("online", () => scheduleFlush(500));
+function queueAnswer(rec, it, phase, extra){
+  if (!apiUrl() || !P) return;
+  const row = it.row || {};
+  outbox().items.push(Object.assign({phase, key:it.key, item:row.item || "", comment_id:row.comment_id || it.key, repeat:it.q && it.q.rep ? 1 : 0,
+    c:rec.c, f:rec.f, s:rec.s, note:rec.note || "", sec:rec.sec, at:rec.at, sit:rec.sit || "", edits:rec.edits || 0, ovr:rec.ovr ? 1 : 0}, extra || {}));
+  scheduleFlush();
+}
+function applyFlags(f){
+  if (!f || !P) return;
+  const q = P.qual;
+  P.flags = f;
+  if (f.retry_allowed && q.status === "failed") q.retryCode = true;
+  if (f.main_unlocked) q.startCode = true;
+  if (f.mid_ok && P.main) P.main.midUnlocked = true;
+  if (f.qual_status === "passed" && q.status !== "passed"){
+    // passed on another computer: skip training here too
+    q.status = "passed"; q.passedAt = q.passedAt || Date.now() - 86400000; P.lessons = LESSONS.length; P.examples.done = true; P.drill.done = true;
+  }
+  if (f.qual_status === "excluded") q.status = "excluded";
+}
+let lastPing = 0;
+async function refreshFlags(force){
+  if (!apiUrl() || !P || !P.token) return false;
+  if (!force && Date.now() - lastPing < 20000) return false;
+  lastPing = Date.now();
+  const before = JSON.stringify([P.qual, P.main && P.main.midUnlocked]);
+  try { await flush(); const j = await api("ping", Object.assign(who(), {stage:stageText()})); applyFlags(j.flags); save(); } catch(e){ return false; }
+  return before !== JSON.stringify([P.qual, P.main && P.main.midUnlocked]);
+}
+function renderSync(){
+  const el = $("saveState"); if (!el) return;
+  if (!apiUrl()){ return; }
+  const n = pending();
+  el.textContent = netState === "auth" ? "⚠ access code rejected" : netState === "offline" ? "offline: " + n + " saved on this computer, will send later" : n ? "sending " + n + "…" : "✓ synced to server";
+}
 
 // =====================================================================
 // screens
@@ -544,12 +630,13 @@ function startScreen(){
   P = null;
   show(`<div class="wrap">
     <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v3.5M12 13.8v.01" stroke-linecap="round"/></svg></div>
-    <div><h1>Cyberbullying annotation</h1><p class="sub" style="margin:0">Hinglish YouTube comments. Works offline; nothing is uploaded.</p></div></div>
+    <div><h1>Cyberbullying annotation</h1><p class="sub" style="margin:0">Hinglish YouTube comments${apiUrl() ? ", synced live to the project server" : ". Works offline; nothing is uploaded"}.</p></div></div>
     <div class="panel">
       <label class="field" for="nm">Your name (annotator)</label>
       <div class="row"><input type="text" id="nm" placeholder="e.g. savi or rahul" autocomplete="off" style="flex:1;min-width:200px">
       <button class="btn primary" id="go" type="button">Continue</button></div>
-      <div class="small" style="margin-top:6px">Use the same short name every time. Your progress (training, test, answers) is saved under this name in this browser.</div>
+      ${apiUrl() ? `<label class="field" for="tok" style="margin-top:12px">Access code</label><input type="text" id="tok" placeholder="6 letters from Dipanshu" autocomplete="off" style="max-width:240px;text-transform:uppercase">` : ""}
+      <div class="small" style="margin-top:6px">Use the same short name every time. ${apiUrl() ? "Your work is saved on this computer and sent to the project server automatically." : "Your progress (training, test, answers) is saved under this name in this browser."}</div><div id="loginMsg"></div>
     </div>
     <div class="panel"><h2>Steps</h2>
       <ol class="tight"><li>Tutorial: 7 short lessons, each with one check question</li>
@@ -561,8 +648,21 @@ function startScreen(){
     <div class="small"><a href="#" id="adm">Admin login (Dipanshu Mishra)</a></div>
   </div>`);
   const nm = $("nm"); nm.value = localStorage.getItem(LS + "last") || ""; nm.focus();
-  const go = () => { const n = cleanName(nm.value); if (!n){ toast("Type your name"); return; }
-    localStorage.setItem(LS + "last", n); P = loadProfile(n) || newProfile(n); if (!P.created) P = newProfile(n); save(); home(); };
+  if ($("tok")){ const pr = loadProfile(cleanName(nm.value)); if (pr && pr.token) $("tok").value = pr.token; $("tok").addEventListener("keydown", e => { if (e.key === "Enter") go(); }); }
+  const go = async () => { const n = cleanName(nm.value); if (!n){ toast("Type your name"); return; }
+    let prof = loadProfile(n); if (!prof || !prof.created) prof = newProfile(n);
+    if (apiUrl()){
+      const tok = ($("tok").value || prof.token || "").trim().toUpperCase();
+      if (!tok){ toast("Type your access code"); return; }
+      $("go").disabled = true; $("loginMsg").innerHTML = '<div class="msg info">Checking with the server…</div>';
+      try { const j = await api("ping", {name:n, token:tok}); prof.token = tok; P = prof; applyFlags(j.flags); }
+      catch(e){
+        $("go").disabled = false;
+        if (e.net && prof.token === tok){ P = prof; toast("Offline: working on this computer, will sync later"); }
+        else { $("loginMsg").innerHTML = '<div class="msg err">' + esc(e.message) + "</div>"; return; }
+      }
+    } else P = prof;
+    localStorage.setItem(LS + "last", n); save(); home(); };
   $("go").onclick = go; nm.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
   $("adm").onclick = e => { e.preventDefault(); adminLogin(); };
 }
@@ -583,7 +683,8 @@ function stageState(){
 function passMark(n){ return Math.ceil(PASS_FRACTION * n - 1e-9); }
 function qualBadge(){
   const q = P.qual;
-  if (q.status === "passed") return '<span class="badge ok">passed ' + esc(q.attempts[q.attempts.length-1].score) + "/" + esc(q.attempts[q.attempts.length-1].n) + "</span>";
+  const la = q.attempts[q.attempts.length-1];
+  if (q.status === "passed") return '<span class="badge ok">passed' + (la && la.finished ? " " + esc(la.score) + "/" + esc(la.n) : "") + "</span>";
   if (q.status === "excluded") return '<span class="badge bad">not qualified</span>';
   if (q.attempts.length && !q.attempts[q.attempts.length-1].finished) return '<span class="badge">in progress</span>';
   if (q.status === "failed") return '<span class="badge warn">' + (q.retryCode ? "retry unlocked" : "retry needs Dipanshu\'s code") + '</span>';
@@ -617,6 +718,7 @@ function home(){
   document.querySelectorAll(".stage button[data-n]").forEach(b => b.onclick = () => st[+b.dataset.n - 1].go());
   $("gl").onclick = () => $("guide").classList.add("open");
   $("sw").onclick = startScreen;
+  if (apiUrl()) refreshFlags().then(ch => { if (ch && $("sw")) home(); });
   if ($("codeBtn")) $("codeBtn").onclick = () => {
     if ($("code").value.trim().toUpperCase() === unlockCode(P.name, "START")){ P.qual.startCode = true; logEvent("start code"); save(); toast("Main round unlocked"); home(); }
     else toast("Wrong code");
@@ -629,7 +731,7 @@ function todayPanel(){
     <span class="stat">Done today: <b>${d}</b> (target ${DAILY_TARGET[0]}–${DAILY_TARGET[1]}, max ${DAILY_MAX})</span>
     <span class="stat">Total: <b>${mainCountOriginal()} / ${m.nItems}</b></span>
     <span class="stat">Last export: <b>${m.lastExportAt ? new Date(m.lastExportAt).toLocaleString() : "never"}</b></span>
-    ${unexported() ? `<div class="msg warn">${unexported()} answers not exported yet. Export and send the file to Dipanshu today.</div>` : ""}</div>`;
+    ${!apiUrl() && unexported() ? `<div class="msg warn">${unexported()} answers not exported yet. Export and send the file to Dipanshu today.</div>` : ""}</div>`;
 }
 
 // ---------------------------------------------------------------- lessons
@@ -816,6 +918,8 @@ async function commit(){
   rec.edits = prev ? (prev.edits || 0) + 1 : 0;
   S.answers[curItem().key] = rec;
   if (S.onCommit) await S.onCommit(rec, curItem(), !!prev);
+  if (S.kind === "main") queueAnswer(rec, curItem(), "main");
+  else if (S.kind === "qual") queueAnswer(rec, curItem(), "test", {attempt:P.qual.attempts.length});
   if (S.persist) S.persist();
   if (S.feedback){ showingFeedback = true; renderChoice(); renderProgress(); renderFeedback(); return; }
   S.next();
@@ -949,9 +1053,11 @@ function qualEntry(){
       <p>Your first attempt was below the pass mark. Before the retry:</p>
       <ol class="tight"><li>Re-read the whole guideline (button below).</li><li>Talk through your misses with Dipanshu.</li><li>Enter the RETRY code Dipanshu gives you.</li></ol>
       <div class="row"><button class="btn" id="gl" type="button">Open guideline</button><button class="btn" id="res" type="button">See my misses</button></div>
+      ${apiUrl() ? `<div class="msg info">When Dipanshu unlocks your retry on the dashboard, click <b>Check again</b>. <button class="btn" id="chk" type="button">Check again</button></div>` : ""}
       <div class="row" style="margin-top:12px"><input type="text" id="code" placeholder="RETRY code" style="max-width:200px"><button class="btn primary" id="cb" type="button">Unlock retry</button></div>
       <p><button class="btn" id="h" type="button">Back</button></p></div></div>`);
     $("gl").onclick = () => $("guide").classList.add("open"); $("res").onclick = qualResult; $("h").onclick = home;
+    if ($("chk")) $("chk").onclick = async () => { await refreshFlags(true); if (q.retryCode) qualEntry(); else toast("Not unlocked yet"); };
     $("cb").onclick = () => { if ($("code").value.trim().toUpperCase() === unlockCode(P.name, "RETRY")){ q.retryCode = true; logEvent("retry code"); save(); qualEntry(); } else toast("Wrong code"); };
     return;
   }
@@ -961,11 +1067,16 @@ function qualEntry(){
     <li><b>No hints</b> during the test. You can go back and change answers until you press Submit.</li>
     <li>Pass: <b>${passMark(40)} of 40</b> correct on BULLYING vs NOT_BULLYING. Attempts: ${q.attempts.length} of ${MAX_ATTEMPTS} used.</li>
     <li>Take it in one quiet sitting (about 15 minutes).</li></ul>
-    ${test ? `<div class="msg info">Test file loaded (${test.items.length} comments).</div>` : `<p>Load the test file from Dipanshu: <code>practice_test.cbq</code> (or <code>practice_set.csv</code>).</p>`}
-    <div class="row"><button class="btn" id="lf" type="button">${test ? "Load a different file" : "Load test file…"}</button>
+    ${test ? `<div class="msg info">Test ready (${test.items.length} comments${test.server ? ", from the server" : ""}).</div>` : apiUrl() ? `<p>The test comments come from the project server.</p>` : `<p>Load the test file from Dipanshu: <code>practice_test.cbq</code> (or <code>practice_set.csv</code>).</p>`}
+    <div class="row">${apiUrl() && !(test && test.server) ? `<button class="btn primary" id="gs" type="button">Get the test</button>` : ""}<button class="btn" id="lf" type="button" ${apiUrl() ? 'style="display:none"' : ""}>${test ? "Load a different file" : "Load test file…"}</button>
     <button class="btn primary" id="st" type="button" ${test ? "" : "disabled"}>Start the test</button><button class="btn" id="h" type="button">Back</button></div>
     <div id="m"></div></div></div>`);
   $("h").onclick = home;
+  if ($("gs")) $("gs").onclick = async () => {
+    $("gs").disabled = true;
+    try { const j = await api("getTest", who()); saveData("qual", {file:"server", server:true, items:j.items}); qualEntry(); }
+    catch(err){ $("gs").disabled = false; $("m").innerHTML = '<div class="msg err">' + esc(err.message) + "</div>"; }
+  };
   $("lf").onclick = async () => {
     const f = await pickFile(".cbq,.csv,text/csv"); if (!f) return;
     try { const items = await readTestFile(f); saveData("qual", {file:f.name, items}); qualEntry(); }
@@ -1011,6 +1122,17 @@ async function submitQual(){
   if (!ok) return;
   storeNote();
   const t = loadData("qual"), byId = {}; t.items.forEach(x => byId[x.comment_id] = x);
+  if (t.server){
+    const answers = {}; att.order.forEach(id => { const a = att.answers[id]; answers[id] = {c:a.c, f:a.f, s:a.s}; });
+    toast("Sending your test to the server…");
+    let j;
+    try { await flush(); j = await api("submitTest", Object.assign(who(), {answers, retryCode:q.retryCode ? unlockCode(P.name, "RETRY") : ""})); }
+    catch(e){ await modal("<h3>Couldn't submit</h3><p>" + esc(e.message) + ". Your answers are safe on this computer. Check the internet and press Submit again.</p>", [["OK", true, "primary"]]); return; }
+    Object.assign(att, {score:j.score, fine:j.fine, n:j.n, pass:j.pass, misses:j.misses, finished:new Date().toISOString(), server:true});
+    q.status = j.status; if (j.pass) q.passedAt = Date.now();
+    logEvent("test attempt " + j.attempt + ": " + j.score + "/" + j.n + (j.pass ? " PASS" : " FAIL"));
+    save(); qualResult(); return;
+  }
   let bin = 0, fine = 0;
   att.order.forEach(id => { const a = att.answers[id], k = byId[id].key; if (a.c === k.c){ bin++; if (a.f === k.f) fine++; } });
   att.score = bin; att.fine = fine; att.finished = new Date().toISOString();
@@ -1018,13 +1140,13 @@ async function submitQual(){
   if (att.pass){ q.status = "passed"; q.passedAt = Date.now(); }
   else q.status = q.attempts.length >= MAX_ATTEMPTS ? "excluded" : "failed";
   logEvent("test attempt " + q.attempts.length + ": " + bin + "/" + att.n + (att.pass ? " PASS" : " FAIL"));
-  save(); qualResult(); exportPractice();
+  save(); qualResult(); if (!apiUrl()) exportPractice();
 }
 function qualResult(){
   const q = P.qual, att = q.attempts[q.attempts.length - 1];
   if (!att || !att.finished){ home(); return; }
   const t = loadData("qual"), byId = {}; (t ? t.items : []).forEach(x => byId[x.comment_id] = x);
-  const misses = att.order.filter(id => byId[id] && att.answers[id].c !== byId[id].key.c);
+  const misses = att.misses ? att.misses.filter(id => byId[id]) : att.order.filter(id => byId[id] && byId[id].key && att.answers[id].c !== byId[id].key.c);
   let h = `<div class="wrap"><div class="panel"><div class="small">Qualification test · attempt ${q.attempts.length} of ${MAX_ATTEMPTS}</div>
     <div class="big" style="color:${att.pass ? "var(--ok)" : "var(--bully)"}">${att.score} / ${att.n}</div>
     <p>BULLYING vs NOT_BULLYING correct (pass mark ${passMark(att.n)}). Same fine label too: ${att.fine} / ${att.n}.</p>`;
@@ -1032,7 +1154,7 @@ function qualResult(){
   else if (q.status === "failed") h += `<div class="msg warn">Below the pass mark. Re-read the guideline, talk through your misses with Dipanshu, then enter Dipanshu's RETRY code for your second (last) attempt.</div>`;
   else if (q.status === "excluded") h += `<div class="msg err">Below the pass mark on both attempts, so you can't join the main round this time. Thank you for your time. Please send your practice file to Dipanshu.</div>`;
   h += `<div class="row" style="margin-top:12px"><button class="btn primary" id="ex" type="button">Download practice_${esc(P.name)}.csv</button><button class="btn" id="h" type="button">Back to steps</button></div>
-    <p class="small">Send this file to Dipanshu. It goes in the dataset folder for the calibration meeting.</p></div>`;
+    <p class="small">${att.server ? "Your result is already on the server; the file is only a backup." : "Send this file to Dipanshu. It goes in the dataset folder for the calibration meeting."}</p></div>`;
   if (misses.length && t){
     h += `<div class="panel"><h2>Comments you got wrong (${misses.length})</h2><p class="small">Discuss these with Dipanshu. The answer key isn't shown here on purpose.</p><table class="t"><tr><th>#</th><th>Comment</th><th>You said</th></tr>` +
       misses.map(id => `<tr><td>${att.order.indexOf(id) + 1}</td><td>${esc((byId[id].text || "").slice(0, 160))}</td><td>${esc(att.answers[id].c === "BULLYING" ? att.answers[id].f : "NOT_BULLYING")}</td></tr>`).join("") + "</table></div>";
@@ -1062,8 +1184,19 @@ function mainEntry(){
     show(`<div class="wrap"><div class="panel"><h2>Main annotation</h2>
       <p>Load <code>agreement_blind.csv</code> from Dipanshu. You only need to do this once: the comments are then kept in this browser.</p>
       <p class="small">Moving to another computer? Load <code>agreement_blind.csv</code> here, then your last <code>annotations_${esc(P.name)}.csv</code> to continue.</p>
-      <div class="row"><button class="btn primary" id="lf" type="button">Load agreement_blind.csv…</button><button class="btn" id="h" type="button">Back</button></div><div id="m"></div></div></div>`);
+      <div class="row">${apiUrl() ? '<button class="btn primary" id="gm" type="button">Get the 800 comments</button>' : ""}<button class="btn ${apiUrl() ? "" : "primary"}" id="lf" type="button" ${apiUrl() ? 'style="display:none"' : ""}>Load agreement_blind.csv…</button><button class="btn" id="h" type="button">Back</button></div><div id="m"></div></div></div>`);
+    if (apiUrl()) document.querySelector("#app .panel p").innerHTML = "The comments come from the project server. Your answers are sent back automatically, so you don't need to email files.";
     $("h").onclick = home;
+    if ($("gm")) $("gm").onclick = async () => {
+      $("gm").disabled = true; $("m").innerHTML = '<div class="msg info">Downloading…</div>';
+      try {
+        const j = await api("getMain", who());
+        const rows = j.items.map(r => ({item:String(r.item), comment_id:r.comment_id || "", video_title:r.video_title || "", root_text:r.root_text || "", parent_text:r.parent_text || "", prev_text:r.prev_text || "", text:r.text || ""}));
+        saveData("main", {file:"server", rows}); initMain("server", rows);
+        try { const me = await api("me", who()); mergeServerMain(me.main); applyFlags(me.flags); save(); } catch(e){}
+        mainEntry();
+      } catch(err){ $("gm").disabled = false; $("m").innerHTML = '<div class="msg err">' + esc(err.message) + "</div>"; }
+    };
     $("lf").onclick = async () => {
       const f = await pickFile(".csv,text/csv"); if (!f) return;
       const {header, data} = parseCSV(await f.text());
@@ -1077,6 +1210,13 @@ function mainEntry(){
     return;
   }
   resumeMain(data.rows);
+}
+function mergeServerMain(list){
+  const m = P.main; let n = 0;
+  (list || []).forEach(r => { if (!r.context_label) return;
+    const rec = {c:r.context_label, f:r.fine_label || "NONE", s:r.severity || "NONE", note:r.note || "", sec:parseFloat(r.seconds) || 0, at:r.answered_at, sit:r.sitting || "", edits:+r.edits || 0, ovr:r.rule_override === "1" ? 1 : 0};
+    if (r.repeat === "1") m.repeats[r.item] = rec; else { m.answers[r.item] = rec; n++; } });
+  if (n) toast("Continued from the server: " + n + " answers");
 }
 function initMain(file, rows){
   const seed = fnv(P.name + "|main");
@@ -1139,7 +1279,7 @@ async function gateMain(){
   gating = true;
   try {
     // 1) export reminder: answers from an earlier day not exported
-    if (unexported() && m.lastActiveDay && m.lastActiveDay !== today){
+    if (!apiUrl() && unexported() && m.lastActiveDay && m.lastActiveDay !== today){
       await modal("<h3>Export yesterday's work first</h3><p>You have " + unexported() + " answers that were never exported. Click Export and send <code>annotations_" + esc(P.name) + ".csv</code> to Dipanshu.</p>", [["Export now", true, "primary"]]);
       exportMain();
     }
@@ -1149,12 +1289,12 @@ async function gateMain(){
     // 3) daily maximum
     if ((m.days[today] || 0) >= DAILY_MAX){ lockedScreen("Daily maximum reached", "You've labeled " + DAILY_MAX + " comments today, the maximum. Export your file, send it to Dipanshu, and continue tomorrow."); return; }
     // 4) mid-way check
-    if (mainCountOriginal() >= MID_AT && !m.midUnlocked){ midScreen(); return; }
+    if (mainCountOriginal() >= MID_AT && !m.midUnlocked){ if (apiUrl()) await refreshFlags(true); if (!m.midUnlocked){ midScreen(); return; } }
     // 5) soft nudges
     const d = m.days[today] || 0;
     if (d >= DAILY_TARGET[1] && !m.nudges["target" + today]){ m.nudges["target" + today] = 1; save();
       const stop = await modal("<h3>Today's target reached 🎉</h3><p>You've done " + d + " today. The plan is " + DAILY_TARGET[0] + "–" + DAILY_TARGET[1] + " a day. Tired labeling lowers agreement, so stopping here is a good idea.</p>", [["Continue a bit", false], ["Export and stop", true, "primary"]]);
-      if (stop){ exportMain(); home(); return; } }
+      if (stop){ if (!apiUrl()) exportMain(); home(); return; } }
     const fast = m.recent.filter(s => s < 6).length;
     if (m.recent.length >= 10 && fast >= 8){ m.recent = []; save();
       await modal("<h3>Thoda dheere 🙂</h3><p>Your last answers were very quick. Read the whole thread before each answer: the context often changes the label (agreement replies, sarcasm, banter).</p>", [["OK, I'll slow down", true, "primary"]]); }
@@ -1178,12 +1318,14 @@ function lockedScreen(title, text){
 }
 function midScreen(){
   show(`<div class="wrap"><div class="panel"><h2>Mid-way check (${MID_AT} done)</h2>
-    <ol class="tight"><li>Click <b>Export</b> and send <code>annotations_${esc(P.name)}.csv</code> to Dipanshu.</li>
+    ${apiUrl() ? `<div class="msg info">Your answers are already on the server. Dipanshu reviews them and opens the second half on the dashboard. <button class="btn" id="chk" type="button">Check again</button></div>` : ""}
+    <ol class="tight"><li>${apiUrl() ? "Wait for Dipanshu's OK (or a MID code)." : `Click <b>Export</b> and send <code>annotations_${esc(P.name)}.csv</code> to Dipanshu.`}</li>
     <li>Dipanshu checks everyone's files and gives general feedback (for example "re-read the SAR rule"). Nobody is told the answer for a specific comment, and answers 1 to ${MID_AT} stay as they are.</li>
     <li>Enter the MID code Dipanshu gives you to continue.</li></ol>
     <div class="row"><button class="btn primary" id="ex" type="button">Export</button><button class="btn" id="gl" type="button">Re-read guideline</button></div>
     <div class="row" style="margin-top:12px"><input type="text" id="code" placeholder="MID code" style="max-width:200px"><button class="btn" id="cb" type="button">Continue</button><button class="btn" id="h" type="button">Home</button></div></div></div>`);
   $("ex").onclick = exportMain; $("h").onclick = home; $("gl").onclick = () => $("guide").classList.add("open");
+  if ($("chk")) $("chk").onclick = async () => { await refreshFlags(true); if (P.main.midUnlocked) mainEntry(); else toast("Not opened yet"); };
   $("cb").onclick = () => { if ($("code").value.trim().toUpperCase() === unlockCode(P.name, "MID")){ P.main.midUnlocked = true; logEvent("mid code"); save(); mainEntry(); } else toast("Wrong code"); };
 }
 function mainDone(){
@@ -1217,6 +1359,7 @@ function exportMain(){
 // ADMIN (Dipanshu)
 // =====================================================================
 async function adminLogin(){
+  if (apiUrl() && !adminLogin.offline) return dashLogin();
   show(`<div class="wrap"><div class="panel"><h2>Admin login: Dipanshu Mishra</h2><label class="field" for="pin">Admin PIN</label>
     <div class="row"><input type="password" id="pin" style="max-width:240px"><button class="btn primary" id="ok" type="button">Open</button><button class="btn" id="h" type="button">Back</button></div></div></div>`);
   $("pin").focus();
@@ -1263,6 +1406,120 @@ function admin(){
     inp.click();
   };
 }
+// ---------------------------------------------------------------- live dashboard (backend)
+let ADMIN_PW = sessionStorage.getItem(LS + "apw") || "", dashTimer = null;
+function dashLogin(){
+  P = null;
+  show(`<div class="wrap"><div class="panel"><h2>Admin login: Dipanshu Mishra</h2>
+    <label class="field" for="apw">Admin password (the one in Code.gs)</label>
+    <div class="row"><input type="password" id="apw" style="max-width:260px"><button class="btn primary" id="ok" type="button">Open dashboard</button><button class="btn" id="h" type="button">Back</button></div>
+    <div id="am"></div><p class="small" style="margin-top:14px"><a href="#" id="off">Offline tools (codes, sealed file, report from files)</a></p></div></div>`);
+  $("apw").value = ADMIN_PW; $("apw").focus();
+  const ok = async () => { ADMIN_PW = $("apw").value; $("ok").disabled = true;
+    try { const j = await api("adminOverview", {password:ADMIN_PW}); sessionStorage.setItem(LS + "apw", ADMIN_PW); dashboard(j); }
+    catch(e){ $("ok").disabled = false; $("am").innerHTML = '<div class="msg err">' + esc(e.message) + "</div>"; } };
+  $("ok").onclick = ok; $("apw").addEventListener("keydown", e => { if (e.key === "Enter") ok(); });
+  $("h").onclick = startScreen;
+  $("off").onclick = e => { e.preventDefault(); adminLogin.offline = true; adminLogin(); adminLogin.offline = false; };
+}
+function ago(iso){ if (!iso) return "never"; const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago"; }
+function pctCell(v){ return v == null ? "–" : v + "%"; }
+function kappa2(a, b){ const n = a.length; if (!n) return null; let po = 0, pa = 0, pb = 0;
+  for (let i = 0; i < n; i++){ if (a[i] === b[i]) po++; if (a[i] === "BULLYING") pa++; if (b[i] === "BULLYING") pb++; }
+  po /= n; pa /= n; pb /= n; const pe = pa * pb + (1 - pa) * (1 - pb); return pe < 1 ? (po - pe) / (1 - pe) : 1; }
+async function adminCall(action, extra){ return api(action, Object.assign({password:ADMIN_PW}, extra || {})); }
+async function dashRefresh(){ try { const j = await adminCall("adminOverview"); if ($("dash")) dashboard(j, true); } catch(e){ toast(e.message); } }
+function dashboard(d, keepScroll){
+  clearInterval(dashTimer); dashTimer = setInterval(() => { if ($("dash")) dashRefresh(); else clearInterval(dashTimer); }, 60000);
+  const y = window.scrollY, A = d.annotators, nMain = d.counts.main;
+  const statusBadge = a => a.qual_status === "passed" ? '<span class="badge ok">passed</span>' : a.qual_status === "excluded" ? '<span class="badge bad">excluded</span>' : a.qual_status === "failed" ? '<span class="badge warn">failed once</span>' : '<span class="badge">' + esc(a.qual_status) + "</span>";
+  let h = `<div class="wrap" id="dash" style="max-width:1240px"><div class="row" style="justify-content:space-between"><div><h1>Live dashboard</h1>
+    <p class="sub">Dipanshu Mishra (admin) · updates every minute · <span id="upd">${new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}</span></p></div>
+    <div class="row"><button class="btn" id="rf" type="button">Refresh</button><button class="btn" id="out" type="button">Log out</button></div></div>
+    <div class="panel"><h2>Annotators</h2><div class="scroll"><table class="t" style="min-width:1080px"><tr><th>Name</th><th>Code</th><th>Stage</th><th>Last seen</th><th>Test</th><th>Main</th><th>Today</th><th>% bullying</th><th>% HIGH</th><th>Median s</th><th>&lt;5 s</th><th>Unsure</th><th>Overrides</th><th>Repeats same</th><th>Gold right</th><th>Actions</th></tr>`;
+  A.forEach(a => {
+    const p = nMain ? Math.round(100 * a.main_done / nMain) : 0;
+    h += `<tr><td><b>${esc(a.name)}</b></td><td><code>${esc(a.token)}</code></td><td>${esc(a.stage || "")}</td><td>${ago(a.last_seen)}</td>
+      <td>${statusBadge(a)}<div class="small">${esc(a.tests.join(", "))}</div></td>
+      <td style="min-width:120px"><div class="bar" style="background:#e6ebeb;height:7px"><div style="width:${p}%;background:var(--teal)"></div></div><div class="small">${a.main_done} / ${nMain} · ${a.days} days</div></td>
+      <td>${a.today}</td><td>${pctCell(a.bullying_pct)}</td><td>${pctCell(a.high_pct)}</td><td>${a.median_sec == null ? "–" : a.median_sec}</td><td>${pctCell(a.fast_pct)}</td>
+      <td>${a.unsure}</td><td>${a.overrides}</td><td>${a.repeat_n ? a.repeat_same + "/" + a.repeat_n : "–"}</td><td>${a.gold_n ? a.gold_right + "/" + a.gold_n : "–"}</td>
+      <td><div class="row" style="gap:4px">
+        ${a.qual_status === "failed" && !a.retry_allowed ? `<button class="btn" data-act="retry" data-n="${esc(a.name)}" type="button">Allow retry</button>` : ""}
+        ${a.qual_status === "passed" && !a.main_unlocked ? `<button class="btn" data-act="start" data-n="${esc(a.name)}" type="button">Start main now</button>` : ""}
+        ${a.qual_status === "passed" && !a.mid_ok ? `<button class="btn" data-act="mid" data-n="${esc(a.name)}" type="button">OK mid-way</button>` : ""}
+        ${a.main_done ? `<button class="btn" data-act="csv" data-n="${esc(a.name)}" type="button">CSV</button>` : ""}</div></td></tr>`;
+  });
+  if (!A.length) h += `<tr><td colspan="16" class="small">No annotators yet. Add one below.</td></tr>`;
+  h += `</table></div>
+    <div class="row" style="margin-top:12px"><input type="text" id="an" placeholder="new annotator name, e.g. rahul" style="max-width:260px"><button class="btn primary" id="add" type="button">Add annotator</button>
+    ${A.some(a => a.main_done) ? '<button class="btn" id="all" type="button">Download all CSVs (for kappa4 cell)</button>' : ""}</div><div id="addm"></div>
+    <p class="small">Give each annotator the link and their 6-letter access code. Watch for: a very different % bullying or % HIGH, many answers under 5 s, low repeat or gold scores.</p></div>`;
+  // live agreement
+  const names = A.filter(a => a.main_done).map(a => a.name);
+  if (names.length >= 2){
+    h += `<div class="panel"><h2>Agreement so far (BULLYING vs NOT, common items)</h2><div class="scroll"><table class="t"><tr><th>Pair</th><th>Common</th><th>Agreement</th><th>Cohen's kappa</th></tr>`;
+    for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++){
+      const L1 = A.find(a => a.name === names[i]).labels, L2 = A.find(a => a.name === names[j]).labels;
+      const its = Object.keys(L1).filter(k => k in L2), x = its.map(k => L1[k]), z = its.map(k => L2[k]);
+      const k = kappa2(x, z), agr = its.length ? Math.round(100 * x.filter((v, q) => v === z[q]).length / its.length) : 0;
+      h += `<tr><td>${esc(names[i])} vs ${esc(names[j])}</td><td>${its.length}</td><td>${agr}%</td><td><b>${k == null ? "–" : k.toFixed(2)}</b></td></tr>`;
+    }
+    h += `</table></div><p class="small">Quick check. Final numbers (Fleiss, multi-class, severity, CIs) come from agreement_kappa4_cell.py on the downloaded CSVs.</p></div>`;
+  }
+  h += `<div class="panel"><h2>Data on the server</h2>
+    <p>Test comments: <b>${d.counts.test}</b> · Main comments: <b>${nMain}</b> · Gold items: <b>${d.counts.gold}</b></p>
+    <div class="row"><button class="btn" id="upT" type="button">Upload practice_set.csv (test + answer key)</button><button class="btn" id="upM" type="button">Upload agreement_blind.csv (800)</button><button class="btn" id="upG" type="button">Upload gold CSV (optional)</button></div>
+    <p class="small">The answer key stays in your Google Sheet: annotators only receive the comments, and the test is scored on the server. Key columns: <code>key_context_label</code>/<code>key_fine_label</code> if present (your hand-checked answers), otherwise <code>context_label</code>/<code>fine_label</code>. Gold CSV: <code>item</code> + <code>context_label</code> (and optional <code>fine_label</code>) for main-round comments whose answer you're sure of; the dashboard shows each annotator's score on them. Uploading again replaces the old data.</p><div id="upm"></div></div>
+    <div class="panel"><h2>Recent activity</h2><div class="scroll"><table class="t"><tr><th>When</th><th>Who</th><th>What</th></tr>${(d.recent || []).map(e => `<tr><td>${ago(e.server_time)}</td><td>${esc(e.annotator)}</td><td>${esc(e.event)} ${esc(e.detail || "")}</td></tr>`).join("")}</table></div></div></div>`;
+  show(h); if (keepScroll) window.scrollTo(0, y);
+  $("rf").onclick = dashRefresh;
+  $("out").onclick = () => { sessionStorage.removeItem(LS + "apw"); ADMIN_PW = ""; clearInterval(dashTimer); startScreen(); };
+  $("add").onclick = async () => { const n = cleanName($("an").value); if (!n) return;
+    try { const j = await adminCall("adminAddAnnotator", {annotator:n}); $("addm").innerHTML = '<div class="msg ok">Added <b>' + esc(j.name) + "</b>. Access code: <code style='font-size:16px'>" + esc(j.token) + "</code>. Send them the link + this code.</div>"; setTimeout(dashRefresh, 4000); }
+    catch(e){ $("addm").innerHTML = '<div class="msg err">' + esc(e.message) + "</div>"; } };
+  document.querySelectorAll("button[data-act]").forEach(b => b.onclick = async () => {
+    const n = b.dataset.n, act = b.dataset.act;
+    if (act === "csv") return downloadServerCSV(n);
+    const field = {retry:"retry_allowed", start:"main_unlocked", mid:"mid_ok"}[act];
+    const ok = await modal("<h3>Confirm</h3><p>" + {retry:"Allow <b>" + esc(n) + "</b> a second (last) test attempt?", start:"Open the main round for <b>" + esc(n) + "</b> now?", mid:"Open the second half (after " + MID_AT + ") for <b>" + esc(n) + "</b>?"}[act] + "</p>", [["Cancel", false], ["Yes", true, "primary"]]);
+    if (!ok) return;
+    try { await adminCall("adminSetFlag", {annotator:n, field, value:true}); toast("Done. They'll see it within a minute."); dashRefresh(); } catch(e){ toast(e.message); }
+  });
+  if ($("all")) $("all").onclick = async () => { for (const n of names){ await downloadServerCSV(n); await new Promise(r => setTimeout(r, 600)); } };
+  const up = (kind, label) => async () => {
+    const f = await pickFile(".csv,text/csv"); if (!f) return;
+    const {header, data} = parseCSV(await f.text()); let rows;
+    try {
+      if (kind === "test_items"){
+        const items = await readTestFile(f);
+        if (items.some(x => !["BULLYING","NOT_BULLYING"].includes(x.key.c))) throw new Error("Some rows have no BULLYING / NOT_BULLYING key.");
+        rows = items.map(x => ({comment_id:x.comment_id, video_title:x.video_title, root_text:x.root_text, parent_text:x.parent_text, prev_text:x.prev_text, text:x.text, key_context_label:x.key.c, key_fine_label:x.key.f, key_severity:x.key.s}));
+      } else if (kind === "main_items"){
+        if (["context_label","fine_label","standalone_label"].some(c => header.includes(c))) throw new Error("This file has model labels. Upload agreement_blind.csv, not the key file.");
+        if (!header.includes("item") || !header.includes("text")) throw new Error("Needs item and text columns.");
+        rows = data.map(r => ({item:r.item, comment_id:r.comment_id || "", video_title:r.video_title || "", root_text:r.root_text || "", parent_text:r.parent_text || "", prev_text:r.prev_text || "", text:r.text || ""}));
+      } else {
+        const kc = header.includes("key_context_label") ? "key_" : "";
+        if (!header.includes("item") || !header.includes(kc + "context_label")) throw new Error("Needs item and context_label columns.");
+        rows = data.map(r => ({item:r.item, key_context_label:(r[kc + "context_label"] || "").toUpperCase(), key_fine_label:(r[kc + "fine_label"] || "").toUpperCase(), key_severity:(r[kc + "severity"] || "").toUpperCase()}));
+      }
+      if (!(await modal("<h3>Upload " + esc(label) + "?</h3><p>" + rows.length + " rows from <b>" + esc(f.name) + "</b>. This replaces what's on the server now.</p>", [["Cancel", false], ["Upload", true, "primary"]]))) return;
+      $("upm").innerHTML = '<div class="msg info">Uploading…</div>';
+      const j = await adminCall("adminUpload", {kind, rows});
+      $("upm").innerHTML = '<div class="msg ok">Uploaded ' + j.count + " rows.</div>"; setTimeout(dashRefresh, 1500);
+    } catch(e){ $("upm").innerHTML = '<div class="msg err">' + esc(e.message) + "</div>"; }
+  };
+  $("upT").onclick = up("test_items", "test"); $("upM").onclick = up("main_items", "800 comments"); $("upG").onclick = up("gold", "gold items");
+}
+async function downloadServerCSV(name){
+  try { const j = await adminCall("adminExport", {annotator:name});
+    download("annotations_" + name + ".csv", toCSV(["item","comment_id","context_label","fine_label","severity","note","seconds","answered_at","sitting","edits","rule_override",
+      "repeat_context_label","repeat_fine_label","repeat_severity","annotator","tool_version"], j.rows));
+    toast("Downloaded annotations_" + name + ".csv (" + j.rows.length + ")");
+  } catch(e){ toast(e.message); }
+}
+
 function qualityReport(sets){
   const names = Object.keys(sets);
   let h = '<table class="t"><tr><th>Annotator</th><th>Answered</th><th>% BULLYING</th><th>% HIGH (of bullying)</th><th>Median sec</th><th>Under 5 s</th><th>UNSURE</th><th>Rule overrides</th><th>Repeat consistency</th><th>Days</th></tr>';
