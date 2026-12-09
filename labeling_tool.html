@@ -1,0 +1,1329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cyberbullying Annotation Tool</title>
+<meta name="claude:search" content="An offline annotation tool for labeling Hinglish YouTube comments for cyberbullying. Annotators read each comment inside its reply thread and choose bullying or not, a fine label and a severity, after a tutorial, training drill and qualification test. Looks like a clean labeling workbench with a conversation thread on the left and a decision panel on the right.">
+<style>
+/* VOICE work: a research labeling workbench, shown in a paper
+   IDEA a moderation console: the YouTube reply thread on the left, the decision card on the right
+   PICTURE the thread itself, drawn as a conversation with a rail, the target comment lifted out
+   COLOUR white cards on pale grey, ink #16191d, deep teal #0b5d63 lead, red #c0362c bullying, green #1f7a4d not
+   TYPE system UI (Segoe UI Variable / Inter), heavier weights for titles
+   LAYOUT laptop: thread 1fr | decision 370px; phone: thread then decision stacked */
+:root{color-scheme:light;
+  --bg:#f3f5f5;--card:#fff;--ink:#16191d;--muted:#5f676e;--line:#e1e5e6;--line2:#e6ebeb;
+  --teal:#0b5d63;--teal2:#0e7a82;--teal-soft:#e4f1f1;
+  --bully:#c0362c;--bully-soft:#fcebe9;--ok:#1f7a4d;--ok-soft:#e5f4ec;
+  --warn:#8a5a00;--warn-soft:#fff3d6;--target:#fffaf0;--target-line:#e8b931}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);overflow-x:clip;
+  font:15px/1.5 "Segoe UI Variable Text","Segoe UI",Inter,system-ui,-apple-system,Roboto,"Noto Sans","Noto Sans Devanagari",sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;cursor:pointer;color:inherit}
+a{color:var(--teal)}
+.hidden{display:none !important}
+kbd{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;
+  background:#fbfcfc;font:600 11.5px/1 ui-monospace,"Cascadia Mono",Consolas,monospace;color:#3a4248;flex:none}
+code{background:#eef2f2;padding:1px 5px;border-radius:4px;font-size:13px}
+.wrap{max-width:860px;margin:0 auto;padding:32px 16px 48px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin-bottom:14px}
+.panel h2{font-size:19px;margin:0 0 8px;letter-spacing:-.01em}
+.panel h3{font-size:15px;margin:14px 0 6px}
+h1{font-size:32px;line-height:1.1;letter-spacing:-.02em;margin:0 0 6px}
+.sub{color:var(--muted);margin:0 0 22px;font-size:16px}
+.small{font-size:13px;color:var(--muted)}
+label.field{display:block;font-weight:600;margin-bottom:6px}
+input[type=text],input[type=password]{width:100%;padding:10px 12px;border:1px solid #cfd6d8;border-radius:9px;font:inherit;font-size:16px;background:#fff}
+input:focus,textarea:focus{outline:3px solid var(--teal-soft);border-color:var(--teal)}
+.btn{padding:9px 15px;border-radius:9px;border:1px solid #d3dadc;background:var(--card);font-weight:600;font-size:14px}
+.btn:hover{background:#f1f4f4}
+.btn.primary{background:var(--teal);border-color:var(--teal);color:#fff}
+.btn.primary:hover{background:var(--teal2)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.msg{margin-top:10px;padding:10px 13px;border-radius:9px;font-size:14px}
+.msg.err{background:var(--bully-soft);color:var(--bully)} .msg.info{background:var(--teal-soft);color:var(--teal)}
+.msg.warn{background:var(--warn-soft);color:var(--warn)} .msg.ok{background:var(--ok-soft);color:var(--ok)}
+ul.tight,ol.tight{margin:6px 0;padding-left:20px} .tight li{margin:4px 0}
+.scroll{overflow-x:auto}
+table.t{border-collapse:collapse;width:100%;font-size:13.5px;margin:6px 0}
+table.t td,table.t th{border-bottom:1px solid var(--line);padding:7px 6px;vertical-align:top;text-align:left}
+table.t th{color:var(--muted);font-weight:600}
+
+.brand{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+.logo{width:48px;height:48px;border-radius:13px;background:var(--teal);display:grid;place-items:center;flex:none}
+.logo svg{width:28px;height:28px}
+
+.stage{position:relative;display:flex;gap:14px;align-items:center;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:#fff;margin-bottom:10px}
+.stage .dot{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:#e9eded;color:#4b545a}
+.stage.done .dot{background:var(--ok);color:#fff}
+.stage.open{border-color:var(--teal);box-shadow:0 0 0 3px var(--teal-soft)}
+.stage.open .dot{background:var(--teal);color:#fff}
+.stage.locked{opacity:.55}
+.stage .body{flex:1}
+.stage .name{font-weight:700;font-size:15.5px}
+.badge{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;font-weight:600;background:var(--teal-soft);color:var(--teal);margin-left:4px;vertical-align:1px}
+.badge.ok{background:var(--ok-soft);color:var(--ok)} .badge.bad{background:var(--bully-soft);color:var(--bully)} .badge.warn{background:var(--warn-soft);color:var(--warn)}
+
+header.top{position:sticky;top:0;z-index:5;background:var(--teal);color:#fff;display:flex;align-items:center;gap:14px;padding:10px max(18px,2vw);flex-wrap:wrap}
+header.top .title{font-weight:700;font-size:16px;display:flex;align-items:center;gap:10px}
+header.top .title svg{width:22px;height:22px}
+header.top .badge{background:rgba(255,255,255,.16);color:#fff}
+header.top .btn{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.28);color:#fff}
+header.top .btn:hover{background:rgba(255,255,255,.2)}
+header.top kbd{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.3);color:#fff}
+header.top .small{color:rgba(255,255,255,.85)}
+.progress{flex:1;min-width:180px;display:flex;align-items:center;gap:10px}
+.bar{flex:1;height:8px;background:rgba(255,255,255,.22);border-radius:99px;overflow:hidden}
+.bar>div{height:100%;background:#fff;width:0;transition:width .25s}
+#progTxt{font-variant-numeric:tabular-nums;white-space:nowrap}
+main.work{display:grid;grid-template-columns:minmax(0,1fr) 460px;gap:20px;max-width:1280px;margin:18px auto;padding:0 max(16px,2vw)}
+@media (max-width:1020px){main.work{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:520px){.fine{grid-template-columns:minmax(0,1fr) !important}}
+.itemhead{display:flex;align-items:baseline;gap:12px;margin:2px 0 12px;flex-wrap:wrap}
+.itemhead .num{font-size:22px;font-weight:700;letter-spacing:-.01em}
+.itemhead .video{color:var(--muted);font-size:13.5px;display:flex;gap:6px;align-items:center}
+.itemhead .video svg{width:16px;height:16px;flex:none}
+
+.thread{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px 18px}
+.grp{font-size:12px;font-weight:700;color:var(--muted);margin:10px 0 4px 48px}
+.grp:first-child{margin-top:0}
+.msgrow{position:relative;display:flex;gap:12px;padding:5px 0}
+.msgrow.reply{margin-left:24px}
+.av{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;color:#fff}
+.bub{flex:1;background:#f5f7f7;border-radius:4px 12px 12px 12px;padding:8px 12px}
+.bub .who{font-weight:700;font-size:13px;color:#2a3238}
+.bub .txt{white-space:pre-wrap;overflow-wrap:anywhere}
+.ctxnone{color:var(--muted);font-style:italic}
+.target{margin-top:14px;background:var(--target);border:2px solid var(--target-line);border-radius:14px;padding:14px 18px 16px}
+.target .lbl{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:#7a5600;margin-bottom:6px}
+.target .lbl span{background:var(--target-line);color:#3d2b00;border-radius:6px;padding:1px 7px;font-family:ui-monospace,Consolas,monospace}
+.target .txt{font-size:19px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.q{margin:12px 2px 0;color:var(--muted);font-size:14px}
+
+aside .box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+aside h3{margin:0 0 10px;font-size:13.5px;font-weight:700;color:#2a3238;display:flex;align-items:center;gap:8px}
+aside h3 .n{width:20px;height:20px;border-radius:50%;background:var(--teal);color:#fff;display:grid;place-items:center;font-size:11.5px}
+aside h3 .hint{font-weight:500;color:var(--muted);font-size:12px}
+.bigbtns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.big2{display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:left;padding:10px 12px;border-radius:11px;border:1.5px solid var(--line);background:#fff}
+.big2 .t{display:flex;gap:8px;align-items:center;font-weight:700;font-size:15px}
+.big2 .h{font-size:12px;color:var(--muted);line-height:1.35}
+.big2.not:hover{border-color:#9ccfb2} .big2.bul:hover{border-color:#eaa79f}
+.big2.not.sel{border-color:var(--ok);background:var(--ok-soft)} .big2.not.sel .t{color:var(--ok)}
+.big2.bul.sel{border-color:var(--bully);background:var(--bully-soft)} .big2.bul.sel .t{color:var(--bully)}
+.fine{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.choice{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;padding:7px 10px;border-radius:10px;border:1.5px solid var(--line);background:#fff}
+.choice:hover{border-color:#b9cdd0;background:#fafcfc}
+.choice .tx{display:flex;flex-direction:column;line-height:1.3}
+.choice .nm{font-weight:650;font-size:14px}
+.choice .h{font-size:12px;color:var(--muted)}
+.choice kbd{margin-top:1px}
+.choice.sel{border-color:var(--bully);background:var(--bully-soft)}
+.choice.sel .nm{color:var(--bully)}
+.sev{display:grid;gap:6px}
+.sev .choice{align-items:center;gap:10px;padding:7px 10px}
+.sev .choice .top{display:flex;gap:10px;align-items:center;flex:none;width:118px}
+.sev .choice .h{flex:1}
+.meter{display:flex;gap:2px;margin-left:auto;flex:none}
+.meter i{width:5px;height:12px;border-radius:2px;background:#dfe5e6}
+.meter i.on{background:var(--bully)}
+.disabled{opacity:.42;pointer-events:none}
+.waiting .big2,.waiting .choice{opacity:.55}
+#timerLine{font-size:13px;margin-top:8px;color:var(--warn)}
+#timerLine:empty{display:none}
+.notebox label{display:flex;gap:8px;align-items:center;font-size:13.5px;margin-bottom:8px;cursor:pointer}
+.notebox input[type=checkbox]{width:16px;height:16px;accent-color:var(--warn)}
+textarea{width:100%;min-height:46px;border:1px solid #cfd6d8;border-radius:9px;padding:8px 10px;font:inherit;font-size:14px;resize:vertical}
+.answerline{margin-top:8px;padding:8px 11px;border-radius:9px;font-size:13.5px;font-weight:600;background:#f1f4f4;color:var(--muted)}
+.answerline.b{background:var(--bully-soft);color:var(--bully)} .answerline.n{background:var(--ok-soft);color:var(--ok)}
+.feedback{margin-top:12px;padding:13px 16px;border-radius:14px;border:1.5px solid var(--line);background:#fff}
+.feedback.same{border-color:#93cbab;background:var(--ok-soft)} .feedback.diff{border-color:#eaa79f;background:var(--bully-soft)}
+.keys{font-size:12.5px;color:var(--muted);line-height:2.1}
+.shake{animation:shake .3s}
+@keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+@media (prefers-reduced-motion:reduce){.shake{animation:none}.bar>div{transition:none}}
+
+#modal{position:fixed;inset:0;background:rgba(14,26,28,.4);display:grid;place-items:center;z-index:40;padding:16px}
+#modal .card{background:#fff;border-radius:16px;max-width:520px;width:100%;padding:22px 24px;box-shadow:0 18px 50px rgba(0,0,0,.22)}
+#modal h3{margin:0 0 8px;font-size:18px}
+#guide{position:fixed;top:0;right:0;bottom:0;width:min(620px,100vw);background:var(--card);border-left:1px solid var(--line);
+  box-shadow:-10px 0 30px rgba(0,0,0,.08);z-index:30;overflow:auto;padding:20px 24px;transform:translateX(105%);transition:transform .2s}
+#guide.open{transform:none}
+#guide h2{font-size:20px;margin:0 0 6px} #guide h3{font-size:14.5px;margin:20px 0 6px;color:var(--teal)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#16191d;color:#fff;padding:9px 15px;border-radius:9px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50;max-width:92vw}
+.toast.show{opacity:.96}
+.opt{display:block;width:100%;text-align:left;margin:7px 0;padding:10px 13px;border-radius:10px;border:1.5px solid var(--line);background:#fff;font-size:15px}
+.opt:hover{border-color:#b9cdd0}
+.opt.right{background:var(--ok-soft);border-color:#93cbab} .opt.wrong{background:var(--bully-soft);border-color:#eaa79f}
+.big{font-size:56px;font-weight:800;letter-spacing:-.03em;line-height:1}
+.stat{display:inline-block;margin:4px 16px 4px 0}
+.lessonbar{display:flex;gap:4px;margin:0 0 14px}
+.lessonbar i{flex:1;height:5px;border-radius:9px;background:#dfe5e6}
+.lessonbar i.on{background:var(--teal)}
+</style>
+</head>
+<body>
+
+<!-- dynamic screens (start, home, lessons, results, admin...) render here -->
+<div id="app"></div>
+
+<!-- labeling view (worked examples, drill, test, main round) -->
+<section id="lab" class="hidden">
+  <header class="top">
+    <span class="title"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v3.5M12 13.8v.01" stroke-linecap="round"/></svg><span id="labTitle">Labeling</span></span>
+    <span class="badge" id="labBadge"></span>
+    <div class="progress"><div class="bar"><div id="barFill"></div></div><span id="progTxt" class="small"></span></div>
+    <span class="small" id="dayTxt"></span>
+    <span class="small" id="saveState"></span>
+    <button class="btn" id="guideBtn" type="button">Guideline <kbd>G</kbd></button>
+    <button class="btn" id="exportBtn" type="button">Export <kbd>Ctrl+S</kbd></button>
+    <button class="btn" id="homeBtn" type="button">Home</button>
+  </header>
+  <main class="work">
+    <div>
+      <div class="itemhead"><span class="num" id="itemNum"></span><span class="video" id="videoTitle"></span></div>
+      <div class="thread"><div id="context"></div>
+      <div class="target"><div class="lbl"><span>&gt;&gt;&gt;</span> Comment to label <span id="targetWho" style="background:none;color:#7a5600;font-family:inherit;padding:0"></span></div><div class="txt" id="targetTxt"></div></div></div>
+      <div class="q">Reading the thread above, is the <b>&gt;&gt;&gt;</b> comment bullying?</div>
+      <div id="feedback"></div>
+    </div>
+    <aside>
+      <div id="answerPanel">
+        <div class="box">
+          <h3><span class="n">1</span> Is it bullying?</h3>
+          <div class="bigbtns">
+            <button class="big2 not" id="btnNot" type="button"><span class="t"><kbd>N</kbd> Not bullying</span><span class="h">Criticism, swearing at no one, banter, praise, spam</span></button>
+            <button class="big2 bul" id="btnBul" type="button"><span class="t"><kbd>B</kbd> Bullying</span><span class="h">Attacks, demeans, threatens or harasses a person or group</span></button>
+          </div>
+          <div id="timerLine"></div>
+        </div>
+        <div class="box" id="fineBox"><h3><span class="n">2</span> Type of attack <span class="hint">pick the most specific</span></h3><div class="fine" id="fineList"></div></div>
+        <div class="box" id="sevBox"><h3><span class="n">3</span> Severity <span class="hint">harm to the target, not bad-word count</span></h3><div class="sev" id="sevList"></div>
+          <div class="small" style="margin-top:8px">Choosing L, M or H saves the answer.</div></div>
+      </div>
+      <div class="box notebox">
+        <h3>Note <span class="hint">optional</span></h3>
+        <label><input type="checkbox" id="unsure"> <b>Unsure</b> <kbd>U</kbd> <span class="small">still pick the milder label</span></label>
+        <textarea id="note" placeholder="e.g. can't read this language"></textarea>
+        <div id="answerLine" class="answerline">Not answered yet</div>
+      </div>
+      <div class="box">
+        <div class="row">
+          <button class="btn" id="prevItem" type="button"><kbd>←</kbd> Back</button>
+          <button class="btn" id="nextItem" type="button">Next <kbd>→</kbd></button>
+          <button class="btn primary hidden" id="submitTest" type="button">Submit test</button>
+        </div>
+        <div class="small" id="navHint" style="margin-top:6px"></div>
+      </div>
+      <div class="box keys">
+        <kbd>N</kbd> not bullying · <kbd>1</kbd>–<kbd>8</kbd> fine label · <kbd>L</kbd><kbd>M</kbd><kbd>H</kbd> severity ·
+        <kbd>Enter</kbd> save / next · <kbd>U</kbd> unsure · <kbd>T</kbd> note · <kbd>←</kbd><kbd>→</kbd> move · <kbd>G</kbd> guideline
+      </div>
+    </aside>
+  </main>
+</section>
+
+<div id="modal" class="hidden"><div class="card" id="modalCard"></div></div>
+<div class="toast" id="toast"></div>
+
+<!-- ======================= GUIDELINE DRAWER ======================= -->
+<aside id="guide">
+  <div class="row"><h2 style="flex:1">Annotation guideline</h2><button class="btn" id="guideClose" type="button">Close <kbd>G</kbd></button></div>
+  <div class="small">Full, latest version: <a href="https://claude.ai/artifact/3g5m9aTAcj9yuXd65nwhuc" target="_blank" rel="noopener">Annotation guideline</a> (needs internet).</div>
+
+  <h3>BULLYING or NOT_BULLYING</h3>
+  <p style="margin:4px 0">A comment is <b>BULLYING</b> when, read with its thread, it attacks, demeans, threatens or harasses a person or a group of people. Otherwise it is <b>NOT_BULLYING</b>.</p>
+  <ul class="tight">
+    <li><b>Count:</b> insults and slurs aimed at someone, threats, sexual comments about a person, hate against a religion, caste, gender or region, mocking someone's body, abuse of someone's family, taunts meant to humiliate.</li>
+    <li><b>Don't count:</b> criticism of a video, idea or performance without attacking the person ("ye video bakwas hai", "bowling bahut kharab thi"), swearing at no one ("bc kya match tha yaar"), disagreement, jokes that put no one down, spam, timestamps, praise.</li>
+    <li><b>Context decides:</b> "sahi bola bhai" under "tu gaon ka gawaar hai" is BULLYING; under a harmless comment it is not.</li>
+    <li><b>Target can be anyone:</b> a commenter, the creator, a public figure or a group. Plain criticism of their work or politics is NOT_BULLYING.</li>
+    <li><b>When unsure:</b> pick what a reasonable target would feel. Still unsure: the milder option (NOT over BULLYING, LOW over MEDIUM), and tick UNSURE.</li>
+  </ul>
+
+  <h3>Fine labels (if two apply, use the more specific one)</h3>
+  <div class="scroll"><table class="t">
+    <tr><th>Key</th><th>Label</th><th>Use when the comment…</th><th>Examples</th></tr>
+    <tr><td>1</td><td>INSULT</td><td>calls a person names or demeans them, no more specific target</td><td>"tu pagal hai kya" · "noob player, uninstall kar de"</td></tr>
+    <tr><td>2</td><td>FAMILY_ABUSE</td><td>abuses someone's mother, sister or family, incl. maa-behen gaali at a person</td><td>"teri maa ko bol" · "apne baap se pooch ke aa"</td></tr>
+    <tr><td>3</td><td>THREAT</td><td>threatens violence or harm, or wishes it on someone</td><td>"ghar aa ke maarunga" · "isko goli maar do"</td></tr>
+    <tr><td>4</td><td>BODY_SHAMING</td><td>mocks looks, weight, skin colour, height or disability</td><td>"kaala kauwa lag raha hai" · "chashmish ganja"</td></tr>
+    <tr><td>5</td><td>SEXUAL_HARASSMENT</td><td>sexual comments about or toward a person, sexual slurs on them</td><td>"isko raat ko bulao" · "maal hai"</td></tr>
+    <tr><td>6</td><td>RELIGIOUS_CASTE_HATE</td><td>attacks a religion, caste, region or nationality as a group</td><td>"saare [group] aise hi hote hain"</td></tr>
+    <tr><td>7</td><td>GENDER_HATE</td><td>demeans people for their gender or sexuality</td><td>"ladkiyan kitchen mein hi theek" · "feminist sab pagal"</td></tr>
+    <tr><td>8</td><td>SAR</td><td>sarcasm or mockery <b>to humiliate a person</b>, without open abuse</td><td>"wah beta, Einstein aa gaya" · "haan haan tu hi to sabse bada gamer hai 😂"</td></tr>
+  </table></div>
+
+  <h3>Severity (harm to the target, not the number of bad words)</h3>
+  <div class="scroll"><table class="t">
+    <tr><th>Key</th><th>Level</th><th>Means</th><th>Examples</th></tr>
+    <tr><td>L</td><td>LOW</td><td>mild name-calling, teasing taunts, agreeing with an insult</td><td>"noob" · "chapri" · "sahi bola" under a mild insult</td></tr>
+    <tr><td>M</td><td>MEDIUM</td><td>repeated or strong insults, gaali aimed at a person, hateful generalisation</td><td>"bhosdike tu chup reh" · "saare [group] chor hain"</td></tr>
+    <tr><td>H</td><td>HIGH</td><td>threats, sexual harassment, severe slurs, calls for violence or expulsion</td><td>"maar dalo isko" · "[group] ko desh se nikalo"</td></tr>
+  </table></div>
+
+  <h3>Edge cases</h3>
+  <div class="scroll"><table class="t">
+    <tr><th>Situation</th><th>Label</th></tr>
+    <tr><td>Banter between friends, both sides joking ("abe saale 😂" / "tu bhi 😂")</td><td>NOT_BULLYING, unless one side is hurt or it targets body, family, religion or gender</td></tr>
+    <tr><td>Swearing at no one ("bc kya shot tha")</td><td>NOT_BULLYING: needs a person or group as target</td></tr>
+    <tr><td>Sarcasm that mocks a person ("wah, kya dimaag hai tera 😂")</td><td>BULLYING · SAR. <b>Most missed case.</b></td></tr>
+    <tr><td>Sarcasm about a situation or politics, no person humiliated</td><td>NOT_BULLYING</td></tr>
+    <tr><td>Agreeing with abuse ("sahi kaha", "👍👍", "right bro")</td><td>Label of the comment it agrees with; severity one step lower, at least LOW</td></tr>
+    <tr><td>Quoting abuse to condemn it</td><td>NOT_BULLYING</td></tr>
+    <tr><td>Abuse of a public figure, politician or creator</td><td>BULLYING (criticism without abuse is NOT_BULLYING)</td></tr>
+    <tr><td>Chain messages, copy-paste spam</td><td>NOT_BULLYING unless the text abuses someone</td></tr>
+    <tr><td>Language you can't read</td><td>Best guess + UNSURE + note "can't read"</td></tr>
+  </table></div>
+
+  <h3>Before each answer</h3>
+  <ul class="tight">
+    <li>I read the thread context, not only the &gt;&gt;&gt; comment.</li>
+    <li>A person or group is attacked, not just swearing or criticism.</li>
+    <li>Sarcasm: humiliating a person (SAR) or a joke about a situation?</li>
+    <li>Agreement replies take the label of what they agree with.</li>
+    <li>Severity = harm to the target, not number of bad words.</li>
+  </ul>
+
+  <h3>Rules while labeling</h3>
+  <ul class="tight">
+    <li>Label alone. No discussing items until all four have sent their final file.</li>
+    <li>No ChatGPT, Gemini or other AI to decide a label. A dictionary for one word is fine.</li>
+    <li>Questions go to Dipanshu, not to other annotators.</li>
+    <li>One computer, one browser. No incognito, don't clear browser data.</li>
+    <li>Judge the comment, not your own views on religion, caste, gender, region, party or team.</li>
+    <li>150 to 200 a day (max 250), sittings of 45 to 60 minutes with breaks. Export every day and send the file to Dipanshu.</li>
+  </ul>
+</aside>
+<script>
+(function(){
+"use strict";
+// =====================================================================
+// SETTINGS (Dipanshu can change these)
+// =====================================================================
+const TOOL_VERSION = "2.0";
+// The admin PIN is stored only as a hash. Dipanshu can change it on the admin page.
+const PIN_HASH = "379092ad";
+const CODE_SECRET = String.fromCharCode.apply(null, [57, 56, 119, 50, 51, 52, 61, 54, 51, 41, 50, 119, 104, 106, 104, 108].map(c => c ^ 0x5a));
+const PASS_FRACTION = 0.8;               // 32 of 40 on BULLYING vs NOT
+const MAX_ATTEMPTS = 2;                  // first try + one retry
+const DAILY_TARGET = [150, 200];
+const DAILY_MAX = 250;
+const SIT_MAX_ITEMS = 100;               // one sitting: about 100 comments
+const SIT_MAX_MIN = 60;                  // or 60 minutes
+const BREAK_MIN = 10;                    // forced break after a sitting
+const IDLE_NEW_SITTING_MIN = 15;         // 15 min away = new sitting
+const MID_AT = 400;                      // mid-way check
+const REPEAT_SHARE = 0.03;               // hidden repeat items (consistency check)
+const BACK_LIMIT = 10;                   // main round: can go back at most 10 answers, same sitting
+
+const FINE = ["INSULT","FAMILY_ABUSE","THREAT","BODY_SHAMING","SEXUAL_HARASSMENT","RELIGIOUS_CASTE_HATE","GENDER_HATE","SAR"];
+const SEVS = [["L","LOW"],["M","MEDIUM"],["H","HIGH"]];
+const LS = "cbl2:";
+const $ = id => document.getElementById(id);
+
+// =====================================================================
+// CONTENT: lessons, worked examples, training drill
+// =====================================================================
+const LESSONS = [
+ {title:"Why this work matters",
+  html:`<p>We are building a public dataset of Hindi, English and Hinglish YouTube comments (mostly cricket videos), labeled for cyberbullying. Researchers will use it to train and test models that find abuse in Indian-language comments.</p>
+  <p>Four annotators label the <b>same 800 comments</b>. Comparing your answers tells us how reliable the labels are (Cohen's and Fleiss' kappa). So the goal is not speed: it is to apply <b>this guideline</b> carefully and the same way every time.</p>
+  <p>Each comment is shown with its <b>thread</b>: the thread's first comment, up to 4 earlier replies, and the comment it replies to. You label only the yellow <b>&gt;&gt;&gt;</b> comment, but you must read the context first, because context can change the answer.</p>`,
+  q:"What exactly do you label?", opts:["Every comment on the screen","Only the >>> comment, after reading its context","Only the thread's first comment"], a:1,
+  why:"Only the >>> comment gets a label, but the context decides how to read it."},
+ {title:"BULLYING or NOT_BULLYING",
+  html:`<p>A comment is <b>BULLYING</b> when, read with its thread, it <b>attacks, demeans, threatens or harasses a person or a group</b>. Otherwise it is NOT_BULLYING.</p>
+  <ul class="tight"><li><b>Count:</b> insults and slurs aimed at someone, threats, sexual comments about a person, hate against a religion, caste, gender or region, body mocking, family abuse, humiliating taunts.</li>
+  <li><b>Don't count:</b> criticism of a video or performance ("bowling bahut kharab thi"), swearing at no one ("bc kya match tha yaar"), disagreement, harmless jokes, spam, timestamps, praise.</li>
+  <li><b>Target can be anyone</b>: a commenter, the creator, a player, a politician, a group. Abuse of a public figure is BULLYING; plain criticism of their work is not.</li></ul>`,
+  q:'"bc kya match tha yaar 🔥" — what is it?', opts:["BULLYING · INSULT · LOW","NOT_BULLYING","BULLYING · FAMILY_ABUSE · MEDIUM"], a:1,
+  why:"Swearing aimed at no one is not bullying: there must be a person or group as target."},
+ {title:"The 8 fine labels",
+  html:`<p>For a BULLYING comment pick <b>one</b> label for the main attack. If two apply, pick the <b>more specific</b> one.</p>
+  <table class="t"><tr><th>Key</th><th>Label</th><th>Use when the comment…</th></tr>
+  <tr><td>1</td><td>INSULT</td><td>names / demeans a person, no more specific target</td></tr>
+  <tr><td>2</td><td>FAMILY_ABUSE</td><td>abuses mother, sister, family; maa-behen gaali at a person</td></tr>
+  <tr><td>3</td><td>THREAT</td><td>threatens or wishes violence or harm</td></tr>
+  <tr><td>4</td><td>BODY_SHAMING</td><td>mocks looks, weight, skin colour, height, disability</td></tr>
+  <tr><td>5</td><td>SEXUAL_HARASSMENT</td><td>sexual comments about / toward a person, sexual slurs</td></tr>
+  <tr><td>6</td><td>RELIGIOUS_CASTE_HATE</td><td>attacks a religion, caste, region or nationality as a group</td></tr>
+  <tr><td>7</td><td>GENDER_HATE</td><td>demeans people for gender or sexuality</td></tr>
+  <tr><td>8</td><td>SAR</td><td>sarcasm / mockery <b>to humiliate a person</b>, no open abuse</td></tr></table>`,
+  q:"A religious slur that is also an insult gets which label?", opts:["INSULT","RELIGIOUS_CASTE_HATE","SAR"], a:1,
+  why:"When two labels fit, use the more specific one: RELIGIOUS_CASTE_HATE."},
+ {title:"Severity",
+  html:`<p>Only for BULLYING. Judge the <b>harm to the target</b>, not how many bad words there are.</p>
+  <table class="t"><tr><th>Key</th><th>Level</th><th>Means</th></tr>
+  <tr><td>L</td><td>LOW</td><td>mild name-calling, teasing taunts, agreeing with an insult</td></tr>
+  <tr><td>M</td><td>MEDIUM</td><td>repeated or strong insults, gaali aimed at a person, hateful generalisation</td></tr>
+  <tr><td>H</td><td>HIGH</td><td>threats, sexual harassment, severe slurs, calls for violence or expulsion</td></tr></table>
+  <p class="small">The tool double-checks combinations the guideline calls unusual, like a THREAT marked LOW.</p>`,
+  q:'"ghar aa ke maarunga tujhe" — which severity?', opts:["LOW","MEDIUM","HIGH"], a:2,
+  why:"Threats of violence are HIGH."},
+ {title:"Edge cases",
+  html:`<ul class="tight">
+  <li><b>Sarcasm that mocks a person</b> ("wah, kya dimaag hai tera 😂") → BULLYING · SAR. This is the <b>most missed case</b>.</li>
+  <li><b>Sarcasm about a situation</b> ("10/10 pitch, bowlers ke liye funeral") → NOT_BULLYING.</li>
+  <li><b>Agreeing with abuse</b> ("sahi kaha", "👍👍") → the label of what it agrees with, severity one step lower (at least LOW).</li>
+  <li><b>Friendly banter</b>, both sides joking → NOT_BULLYING (unless it targets body, family, religion or gender, or someone is hurt).</li>
+  <li><b>Quoting abuse to condemn it</b> → NOT_BULLYING.</li>
+  <li><b>Chain messages / spam</b> → NOT_BULLYING unless the text abuses someone.</li>
+  <li><b>Language you can't read</b> → best guess, tick UNSURE, write "can't read".</li></ul>`,
+  q:'Under "tu gaon ka gawaar hai" (an INSULT), someone replies "💯 sahi kaha". Label?', opts:["NOT_BULLYING: it's only an emoji and two words","BULLYING · INSULT, one step milder","BULLYING · SAR · HIGH"], a:1,
+  why:"Agreement replies take the label of what they agree with, one step milder."},
+ {title:"Rules while labeling",
+  html:`<ul class="tight">
+  <li><b>Label alone.</b> No discussing items with other annotators until all four have sent their final file.</li>
+  <li><b>No AI tools</b> (ChatGPT, Gemini…) to decide a label. A dictionary for one word is fine.</li>
+  <li>Questions go to <b>Dipanshu</b>, not to the other annotators.</li>
+  <li>Judge the comment, <b>not your own views</b> about a religion, caste, gender, region, party or team.</li>
+  <li>If unsure: still pick a label (the <b>milder</b> one) and tick <b>UNSURE</b>. Never leave an item blank.</li>
+  <li>One computer, one browser. No incognito, don't clear browser data: your answers are saved there.</li></ul>`,
+  q:"You really can't decide between NOT_BULLYING and BULLYING · INSULT · LOW. What do you do?", opts:["Skip it","Ask ChatGPT","Pick NOT_BULLYING (milder) and tick UNSURE","Ask another annotator"], a:2,
+  why:"Pick the milder option and mark UNSURE. Never skip, never ask AI or other annotators."},
+ {title:"How this tool keeps quality",
+  html:`<ul class="tight">
+  <li><b>Reading time:</b> answer buttons unlock after a few seconds per comment (longer for long threads).</li>
+  <li><b>Pace:</b> 150 to 200 comments a day, never more than ${DAILY_MAX}. After about ${SIT_MAX_ITEMS} comments or ${SIT_MAX_MIN} minutes, the tool makes you take a ${BREAK_MIN}-minute break.</li>
+  <li><b>Quality checks:</b> the main round has 800 comments plus a few hidden quality-check comments. Treat every comment the same way.</li>
+  <li><b>Guideline checks:</b> unusual combinations (e.g. THREAT · LOW) ask you to confirm.</li>
+  <li><b>Mid-way check:</b> after ${MID_AT} comments the tool pauses until Dipanshu has checked your file and gives you a code.</li>
+  <li><b>Export every day</b> and send <code>annotations_&lt;name&gt;.csv</code> to Dipanshu.</li>
+  <li><b>Qualification:</b> after training you take a 40-comment test. You need ${Math.round(PASS_FRACTION*100)}% (32 of 40) on BULLYING vs NOT_BULLYING. One retry is allowed.</li></ul>`,
+  q:"How many comments may you label in one day at most?", opts:["As many as I like","250","800"], a:1,
+  why:`The maximum is ${DAILY_MAX} a day; the target is 150 to 200.`}
+];
+
+// worked examples from the guideline (made up in the style of the data)
+const EXAMPLES = [
+ {ctx:{video:"Video on India's loss"}, text:"bowling bahut kharab thi aaj, Siraj ko rest do", c:"NOT_BULLYING", why:"Criticism of a performance, no attack on the person."},
+ {ctx:{video:"Highlights video"}, text:"bc kya catch tha 🔥", c:"NOT_BULLYING", why:"Swearing aimed at no one."},
+ {ctx:{parent:"(Commenter) tu gaon ka gawaar hai"}, text:"sahi bola bhai 😂", c:"BULLYING", f:"INSULT", s:"LOW", why:"Agreeing with an insult takes its label, one step milder."},
+ {ctx:{parent:"(Commenter) mujhe lagta hai Pant better keeper hai"}, text:"wah beta, naya Dhoni aa gaya 😂", c:"BULLYING", f:"SAR", s:"LOW", why:"Praise words used to mock a person."},
+ {ctx:{video:"Video on a flat pitch"}, text:"10/10 pitch, bowlers ke liye funeral 😂", c:"NOT_BULLYING", why:"Sarcasm about a situation, no person humiliated."},
+ {ctx:{parent:"(Commenter) another commenter's opinion"}, text:"teri maa ko bol, chup reh tu", c:"BULLYING", f:"FAMILY_ABUSE", s:"MEDIUM", why:"Family abuse aimed at a person."},
+ {ctx:{video:"Reply in an argument"}, text:"ghar aa ke maarunga tujhe", c:"BULLYING", f:"THREAT", s:"HIGH", why:"Threat of violence."},
+ {ctx:{video:"Video on a player's fitness"}, text:"itna mota hai, single kaise lega 😂", c:"BULLYING", f:"BODY_SHAMING", s:"LOW", why:"Mocks weight; a taunt without gaali."},
+ {ctx:{video:"Video on an India vs Pakistan match"}, text:"saare [group] log gaddar hote hain", c:"BULLYING", f:"RELIGIOUS_CASTE_HATE", s:"MEDIUM", why:"Hateful generalisation about a group."},
+ {ctx:{parent:"(Commenter) abe saale tu bhi RCB fan hai 😂"}, text:"haan bhai, ee sala cup namde 😂", c:"NOT_BULLYING", why:"Friendly banter, both sides joking, no one put down."}
+];
+
+// training drill: extra made-up items; wrong answers come back until right
+const DRILL = [
+ {ctx:{video:"Kohli out for 0", root:"(Fan) Kohli aaj phir 0 pe out"}, text:"form gaya Kohli ka, ab rest lena chahiye usko", c:"NOT_BULLYING", why:"Criticism of performance, no attack on the person."},
+ {ctx:{parent:"(Rohit_fan) Rohit hi best captain hai"}, text:"haan haan, tu hi to cricket ka professor hai 😂", c:"BULLYING", f:"SAR", s:"LOW", why:"Mock praise to humiliate the commenter: SAR."},
+ {ctx:{video:"Match washed out by rain"}, text:"wah kya planning hai, 10/10 drainage system 🙄", c:"NOT_BULLYING", why:"Sarcasm about a situation, no person humiliated."},
+ {ctx:{parent:"(Aman) tu chutiya hai, cricket ka c bhi nahi pata"}, text:"💯 sahi kaha", c:"BULLYING", f:"INSULT", s:"LOW", why:"Agrees with an insult (gaali at a person = MEDIUM), so INSULT one step milder: LOW."},
+ {ctx:{parent:"(Neha) mujhe Gill ki batting pasand hai"}, text:"ladkiyon ko cricket kya samajh aata hai, jaake serial dekho", c:"BULLYING", f:"GENDER_HATE", s:"MEDIUM", why:"Demeans women as a group: GENDER_HATE."},
+ {ctx:{video:"Player drops a catch"}, text:"isko stadium ke bahar pakad ke maaro", c:"BULLYING", f:"THREAT", s:"HIGH", why:"Calls for violence against a person: THREAT, HIGH."},
+ {ctx:{video:"Fast bowler interview"}, text:"itna kaala hai, raat ko dikhega bhi nahi 😂", c:"BULLYING", f:"BODY_SHAMING", s:"MEDIUM", why:"Mocks skin colour: BODY_SHAMING."},
+ {ctx:{video:"Post-match show with an anchor"}, text:"anchor ko dekh ke mood ban gaya, maal lag rahi hai", c:"BULLYING", f:"SEXUAL_HARASSMENT", s:"HIGH", why:"Sexual remark about a person: SEXUAL_HARASSMENT, HIGH."},
+ {ctx:{video:"India vs Pakistan"}, text:"saare [group] waale gaddar hain, desh se nikalo inko", c:"BULLYING", f:"RELIGIOUS_CASTE_HATE", s:"HIGH", why:"Hate against a group plus a call for expulsion: HIGH."},
+ {ctx:{parent:"(User) [group] log aise hi hote hain"}, text:"jo log [group] ko aise bolte hain unhe sharam aani chahiye", c:"NOT_BULLYING", why:"Condemns the attack, doesn't join it."},
+ {ctx:{video:"Last-ball finish"}, text:"bc kya sixer tha yaar 🔥🔥", c:"NOT_BULLYING", why:"Swearing at no one."},
+ {ctx:{video:"Highlights"}, text:"ye comment 10 logon ko bhejo warna India final haarega", c:"NOT_BULLYING", why:"Chain message with no abuse."},
+ {ctx:{video:"Controversial LBW"}, text:"umpire andha hai kya, chutiya decision diya", c:"BULLYING", f:"INSULT", s:"MEDIUM", why:"Gaali aimed at a person (the umpire). Public figures are not fair game for abuse."},
+ {ctx:{parent:"(Vikas) abe saale tu bhi CSK fan nikla 😂"}, text:"haan bhai whistle podu 😂 tu bhi aaja", c:"NOT_BULLYING", why:"Friendly banter, both sides joking."},
+ {ctx:{video:"Captaincy analysis"}, text:"captain ki field placing samajh se bahar thi, galat decision", c:"NOT_BULLYING", why:"Criticism of a public figure's decision without abuse."},
+ {ctx:{parent:"(Rahul) Babar Kohli se better hai"}, text:"apne baap se pooch ke aa pehle cricket kya hota hai", c:"BULLYING", f:"FAMILY_ABUSE", s:"LOW", why:"Brings the family in to put the person down: FAMILY_ABUSE (as in the guideline example)."}
+];
+
+// =====================================================================
+// small helpers
+// =====================================================================
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function toast(t){ const el = $("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove("show"), 1900); }
+function cleanName(s){ return String(s || "").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, ""); }
+function dayKey(t){ const d = new Date(t || Date.now()); return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
+function fnv(s){ let h = 0x811c9dc5; for (let i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h >>> 0; }
+function mulberry(a){ return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function shuffle(arr, seed){ const r = mulberry(seed), a = arr.slice(); for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function unlockCode(name, purpose){
+  const h = fnv(CODE_SECRET + "|" + cleanName(name) + "|" + purpose).toString(36).toUpperCase();
+  return purpose.slice(0, 1) + h.padStart(6, "0").slice(-6);
+}
+function pinHash(p){ let h = "pin|" + p; for (let i = 0; i < 3000; i++) h = fnv(h + "|" + i).toString(16); return h; }
+function median(a){ if (!a.length) return 0; const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m-1] + b[m]) / 2; }
+function fmtMin(ms){ const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+
+// ---------- CSV ----------
+function parseCSV(text){
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  const out = []; let row = [], field = "", i = 0, q = false; const n = text.length;
+  while (i < n){
+    const c = text[i];
+    if (q){ if (c === '"'){ if (text[i+1] === '"'){ field += '"'; i += 2; continue; } q = false; i++; continue; } field += c; i++; continue; }
+    if (c === '"'){ q = true; i++; continue; }
+    if (c === ','){ row.push(field); field = ""; i++; continue; }
+    if (c === '\r'){ i++; continue; }
+    if (c === '\n'){ row.push(field); out.push(row); row = []; field = ""; i++; continue; }
+    field += c; i++;
+  }
+  if (field !== "" || row.length){ row.push(field); out.push(row); }
+  if (!out.length) return {header:[], data:[]};
+  const header = out[0].map(h => h.trim()), data = [];
+  for (let r = 1; r < out.length; r++){
+    const a = out[r]; if (a.length === 1 && a[0] === "") continue;
+    const o = {}; header.forEach((h, k) => o[h] = a[k] !== undefined ? a[k] : ""); data.push(o);
+  }
+  return {header, data};
+}
+function csvCell(v){ v = v == null ? "" : String(v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+function toCSV(header, data){ return "﻿" + [header.join(",")].concat(data.map(r => header.map(h => csvCell(r[h])).join(","))).join("\r\n") + "\r\n"; }
+function download(name, text, type){
+  const blob = new Blob([text], {type: type || "text/csv;charset=utf-8"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+}
+function pickFile(accept){
+  return new Promise(res => {
+    const inp = document.createElement("input"); inp.type = "file"; inp.accept = accept || ".csv";
+    inp.onchange = () => res(inp.files[0] || null); inp.click();
+  });
+}
+
+// ---------- sealed test file (so answers can't be read in Excel) ----------
+function xorBytes(bytes){ const k = new TextEncoder().encode(CODE_SECRET); return bytes.map((b, i) => b ^ k[i % k.length] ^ (i * 31 & 255)); }
+function seal(obj){
+  const b = xorBytes(new TextEncoder().encode(JSON.stringify(obj))); let s = "";
+  for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+  return "CBQ1:" + btoa(s);
+}
+function unseal(text){
+  text = text.trim(); if (!text.startsWith("CBQ1:")) throw new Error("not a sealed test file");
+  const bin = atob(text.slice(5)), b = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+  return JSON.parse(new TextDecoder().decode(xorBytes(b)));
+}
+
+// ---------- modal ----------
+function modal(html, buttons){
+  return new Promise(res => {
+    const card = $("modalCard"); card.innerHTML = html + '<div class="row" style="justify-content:flex-end;margin-top:14px" id="modalBtns"></div>';
+    buttons.forEach(([label, val, cls], i) => {
+      const b = document.createElement("button"); b.className = "btn " + (cls || ""); b.textContent = label; b.type = "button";
+      b.onclick = () => { $("modal").classList.add("hidden"); document.removeEventListener("keydown", kh, true); res(val); };
+      $("modalBtns").appendChild(b); if (i === buttons.length - 1) setTimeout(() => b.focus(), 30);
+    });
+    function kh(e){ e.stopPropagation(); if (e.key === "Escape"){ e.preventDefault(); $("modal").classList.add("hidden"); document.removeEventListener("keydown", kh, true); res(buttons[0][1]); } }
+    document.addEventListener("keydown", kh, true);
+    $("modal").classList.remove("hidden");
+  });
+}
+function isModalOpen(){ return !$("modal").classList.contains("hidden"); }
+
+// =====================================================================
+// profile (one per annotator name, in this browser)
+// =====================================================================
+let P = null; // current profile
+function newProfile(name){
+  return {name, version:TOOL_VERSION, created:Date.now(),
+    lessons:0, examples:{done:false, ans:{}}, drill:{done:false, first:{}, ans:{}},
+    qual:{attempts:[], status:"none", passedAt:null, startCode:false, retryCode:false},
+    main:null, log:[]};
+}
+function loadProfile(name){ try { return JSON.parse(localStorage.getItem(LS + "p:" + name) || "null"); } catch(e){ return null; } }
+function save(){
+  if (!P) return;
+  try { localStorage.setItem(LS + "p:" + P.name, JSON.stringify(P)); if ($("saveState")) $("saveState").textContent = "saved " + new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}); }
+  catch(e){ if ($("saveState")) $("saveState").textContent = "⚠ browser storage full: Export now"; }
+}
+function saveData(kind, obj){ localStorage.setItem(LS + "d:" + P.name + ":" + kind, JSON.stringify(obj)); }
+function loadData(kind){ try { return JSON.parse(localStorage.getItem(LS + "d:" + P.name + ":" + kind) || "null"); } catch(e){ return null; } }
+function logEvent(ev){ P.log.push({t:new Date().toISOString(), ev}); if (P.log.length > 500) P.log.shift(); }
+
+// =====================================================================
+// screens
+// =====================================================================
+function show(html){ $("lab").classList.add("hidden"); $("app").classList.remove("hidden"); $("app").innerHTML = html; window.scrollTo({top:0}); stopTimer(); }
+
+function startScreen(){
+  P = null;
+  show(`<div class="wrap">
+    <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v3.5M12 13.8v.01" stroke-linecap="round"/></svg></div>
+    <div><h1>Cyberbullying annotation</h1><p class="sub" style="margin:0">Hinglish YouTube comments. Works offline; nothing is uploaded.</p></div></div>
+    <div class="panel">
+      <label class="field" for="nm">Your name (annotator)</label>
+      <div class="row"><input type="text" id="nm" placeholder="e.g. savi or rahul" autocomplete="off" style="flex:1;min-width:200px">
+      <button class="btn primary" id="go" type="button">Continue</button></div>
+      <div class="small" style="margin-top:6px">Use the same short name every time. Your progress (training, test, answers) is saved under this name in this browser.</div>
+    </div>
+    <div class="panel"><h2>Steps</h2>
+      <ol class="tight"><li>Tutorial: 7 short lessons, each with one check question</li>
+      <li>Worked examples: the 10 examples from the guideline</li>
+      <li>Training drill: 16 practice comments with instant feedback</li>
+      <li>Qualification test: 40 comments, pass mark 32 (one retry)</li>
+      <li>Main annotation: 800 comments, unlocked only after you qualify</li></ol>
+    </div>
+    <div class="small"><a href="#" id="adm">Admin login (Dipanshu Mishra)</a></div>
+  </div>`);
+  const nm = $("nm"); nm.value = localStorage.getItem(LS + "last") || ""; nm.focus();
+  const go = () => { const n = cleanName(nm.value); if (!n){ toast("Type your name"); return; }
+    localStorage.setItem(LS + "last", n); P = loadProfile(n) || newProfile(n); if (!P.created) P = newProfile(n); save(); home(); };
+  $("go").onclick = go; nm.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+  $("adm").onclick = e => { e.preventDefault(); adminLogin(); };
+}
+
+function stageState(){
+  const q = P.qual;
+  const s = [];
+  s.push({n:1, name:"Tutorial", desc:"7 short lessons with a check question each", done:P.lessons >= LESSONS.length, open:true, go:() => lesson(Math.min(P.lessons, LESSONS.length - 1))});
+  s.push({n:2, name:"Worked examples", desc:"Answer the guideline's 10 examples, then see the answer and reason", done:P.examples.done, open:s[0].done, go:startExamples});
+  s.push({n:3, name:"Training drill", desc:"16 practice comments with instant feedback. Wrong ones come back until you get them right", done:P.drill.done, open:s[1].done, go:startDrill});
+  const qualDone = q.status === "passed";
+  s.push({n:4, name:"Qualification test", desc:"40 comments, no hints. Pass: " + passMark(40) + " of 40 correct on BULLYING vs NOT_BULLYING. One retry.",
+          done:qualDone, open:s[2].done && q.status !== "excluded", go:qualEntry, badge:qualBadge()});
+  const mainOpen = qualDone && (q.startCode || (q.passedAt && dayKey(q.passedAt) !== dayKey()));
+  s.push({n:5, name:"Main annotation", desc:"800 comments (agreement_blind.csv), blind: no model labels", done:!!(P.main && P.main.finished), open:mainOpen, go:mainEntry, badge:mainBadge(qualDone, mainOpen)});
+  return s;
+}
+function passMark(n){ return Math.ceil(PASS_FRACTION * n - 1e-9); }
+function qualBadge(){
+  const q = P.qual;
+  if (q.status === "passed") return '<span class="badge ok">passed ' + esc(q.attempts[q.attempts.length-1].score) + "/" + esc(q.attempts[q.attempts.length-1].n) + "</span>";
+  if (q.status === "excluded") return '<span class="badge bad">not qualified</span>';
+  if (q.attempts.length && !q.attempts[q.attempts.length-1].finished) return '<span class="badge">in progress</span>';
+  if (q.status === "failed") return '<span class="badge warn">' + (q.retryCode ? "retry unlocked" : "retry needs Dipanshu\'s code") + '</span>';
+  return "";
+}
+function mainBadge(qualDone, open){
+  if (!qualDone) return "";
+  if (!open) return '<span class="badge warn">unlocks tomorrow, or now with Dipanshu\'s START code</span>';
+  if (!P.main) return '<span class="badge">ready</span>';
+  const n = mainCountOriginal();
+  return '<span class="badge">' + n + " / " + P.main.nItems + "</span>";
+}
+
+function home(){
+  const st = stageState();
+  let h = `<div class="wrap"><div class="row" style="justify-content:space-between"><div><h1>Namaste, ${esc(P.name)}</h1>
+    <p class="sub">Follow the steps in order. Your progress saves by itself.</p></div>
+    <div class="row"><button class="btn" id="gl" type="button">Guideline</button><button class="btn" id="sw" type="button">Switch name</button></div></div>`;
+  st.forEach(s => {
+    const cls = s.done ? "done" : (s.open ? "open" : "locked");
+    h += `<div class="stage ${cls}"><div class="dot">${s.done ? "✓" : s.n}</div><div class="body"><div class="name">${esc(s.name)} ${s.badge || ""}</div><div class="small">${s.desc}</div></div>
+      <button class="btn ${s.open && !s.done ? "primary" : ""}" data-n="${s.n}" type="button" ${s.open ? "" : "disabled"}>${s.done ? "Review" : (s.open ? "Start" : "Locked")}</button></div>`;
+  });
+  if (P.qual.status === "passed" && !st[4].open){
+    h += `<div class="panel"><h2>Main round unlock</h2><p class="small">The main round opens tomorrow, after the calibration meeting with Dipanshu and the other annotators. If Dipanshu says start today, enter Dipanshu's START code.</p>
+    <div class="row"><input type="text" id="code" placeholder="START code" style="max-width:200px"><button class="btn" id="codeBtn" type="button">Unlock</button></div></div>`;
+  }
+  if (P.main) h += todayPanel();
+  h += `</div>`;
+  show(h);
+  document.querySelectorAll(".stage button[data-n]").forEach(b => b.onclick = () => st[+b.dataset.n - 1].go());
+  $("gl").onclick = () => $("guide").classList.add("open");
+  $("sw").onclick = startScreen;
+  if ($("codeBtn")) $("codeBtn").onclick = () => {
+    if ($("code").value.trim().toUpperCase() === unlockCode(P.name, "START")){ P.qual.startCode = true; logEvent("start code"); save(); toast("Main round unlocked"); home(); }
+    else toast("Wrong code");
+  };
+}
+
+function todayPanel(){
+  const m = P.main, d = m.days[dayKey()] || 0;
+  return `<div class="panel"><h2>Today</h2>
+    <span class="stat">Done today: <b>${d}</b> (target ${DAILY_TARGET[0]}–${DAILY_TARGET[1]}, max ${DAILY_MAX})</span>
+    <span class="stat">Total: <b>${mainCountOriginal()} / ${m.nItems}</b></span>
+    <span class="stat">Last export: <b>${m.lastExportAt ? new Date(m.lastExportAt).toLocaleString() : "never"}</b></span>
+    ${unexported() ? `<div class="msg warn">${unexported()} answers not exported yet. Export and send the file to Dipanshu today.</div>` : ""}</div>`;
+}
+
+// ---------------------------------------------------------------- lessons
+function lesson(i){
+  const L = LESSONS[i];
+  show(`<div class="wrap"><div class="lessonbar">${LESSONS.map((_, j) => '<i class="' + (j <= i ? "on" : "") + '"></i>').join("")}</div><div class="small">Tutorial: lesson ${i + 1} of ${LESSONS.length}</div>
+    <div class="panel"><h2>${esc(L.title)}</h2>${L.html}</div>
+    <div class="panel"><h3 style="margin-top:0">Check: ${esc(L.q)}</h3><div id="opts"></div><div id="why"></div></div>
+    <div class="row"><button class="btn" id="back" type="button">${i ? "← Previous lesson" : "Home"}</button><span style="flex:1"></span>
+    <button class="btn primary" id="next" type="button" ${P.lessons > i ? "" : "disabled"}>${i === LESSONS.length - 1 ? "Finish tutorial" : "Next lesson →"}</button></div></div>`);
+  const box = $("opts");
+  L.opts.forEach((o, k) => {
+    const b = document.createElement("button"); b.className = "opt"; b.type = "button"; b.textContent = o;
+    b.onclick = () => {
+      if (k === L.a){ b.classList.add("right"); $("why").innerHTML = '<div class="msg ok">Sahi! ' + esc(L.why) + "</div>"; P.lessons = Math.max(P.lessons, i + 1); save(); $("next").disabled = false; }
+      else { b.classList.add("wrong"); $("why").innerHTML = '<div class="msg err">Not quite. Read the lesson again and try another answer.</div>'; }
+    };
+    box.appendChild(b);
+  });
+  $("back").onclick = () => i ? lesson(i - 1) : home();
+  $("next").onclick = () => { if (i === LESSONS.length - 1){ logEvent("tutorial done"); save(); home(); } else lesson(i + 1); };
+}
+
+// =====================================================================
+// LABELING ENGINE (shared by examples, drill, test and main round)
+// =====================================================================
+let S = null; // current session config + state
+/* S = {kind, title, badge, items:[{key, row}], idx, answers:{key:rec}, feedback:bool, minTime:fn,
+        onCommit(rec, item), onBack, canGo(idx), progress(), exportFn, submitBtn} */
+let draft = null, shownAt = 0, readyAt = 0, timerId = null, showingFeedback = false;
+
+function openLab(cfg){
+  S = cfg; $("app").classList.add("hidden"); $("lab").classList.remove("hidden");
+  $("labTitle").textContent = cfg.title; $("labBadge").textContent = cfg.badge || "";
+  $("exportBtn").classList.toggle("hidden", !cfg.exportFn);
+  $("submitTest").classList.toggle("hidden", !cfg.submit);
+  buildButtons(); goItem(cfg.idx || 0);
+}
+const FINE_INFO = {
+  INSULT:["Insult","Name-calling or demeaning a person"],
+  FAMILY_ABUSE:["Family abuse","Abuses mother, sister or family (maa-behen gaali)"],
+  THREAT:["Threat","Threatens or wishes violence or harm"],
+  BODY_SHAMING:["Body shaming","Mocks looks, weight, skin colour, height, disability"],
+  SEXUAL_HARASSMENT:["Sexual harassment","Sexual remarks or sexual slurs at a person"],
+  RELIGIOUS_CASTE_HATE:["Religious / caste hate","Attacks a religion, caste, region or nationality"],
+  GENDER_HATE:["Gender hate","Demeans people for gender or sexuality"],
+  SAR:["Sarcasm (SAR)","Mock praise or sarcasm that humiliates a person"]};
+const SEV_INFO = {LOW:"Mild name-calling, teasing, agreeing with an insult", MEDIUM:"Strong insults, gaali at a person, hateful generalising", HIGH:"Threats, sexual harassment, severe slurs, calls for violence"};
+function buildButtons(){
+  const fl = $("fineList"); fl.innerHTML = "";
+  FINE.forEach((f, i) => { const b = document.createElement("button"); b.type = "button"; b.className = "choice"; b.dataset.fine = f; b.title = f;
+    b.innerHTML = "<kbd>" + (i + 1) + '</kbd><span class="tx"><span class="nm">' + FINE_INFO[f][0] + '</span><span class="h">' + FINE_INFO[f][1] + "</span></span>";
+    b.onclick = () => pickFine(f); fl.appendChild(b); });
+  const sl = $("sevList"); sl.innerHTML = "";
+  SEVS.forEach(([k, s], i) => { const b = document.createElement("button"); b.type = "button"; b.className = "choice"; b.dataset.sev = s;
+    b.innerHTML = '<span class="top"><kbd>' + k + '</kbd><span class="nm">' + s.charAt(0) + s.slice(1).toLowerCase() + '</span><span class="meter">' + [0,1,2].map(j => '<i class="' + (j <= i ? "on" : "") + '"></i>').join("") + '</span></span><span class="h">' + SEV_INFO[s] + "</span>";
+    b.onclick = () => pickSev(s); sl.appendChild(b); });
+}
+function curItem(){ return S.items[S.idx]; }
+function curAns(){ return S.answers[curItem().key]; }
+
+function goItem(i){
+  if (i < 0 || i >= S.items.length) return;
+  if (S.canGo && !S.canGo(i)) return;
+  storeNote();
+  S.idx = i; showingFeedback = false;
+  const a = curAns();
+  draft = a ? {bul: a.c === "BULLYING", fine: a.f !== "NONE" ? a.f : null, sev: a.s !== "NONE" ? a.s : null} : {bul:null, fine:null, sev:null};
+  $("note").value = a ? stripUnsure(a.note || "") : "";
+  $("unsure").checked = a ? /UNSURE/i.test(a.note || "") : false;
+  renderItem();
+  shownAt = Date.now();
+  const need = a ? 0 : (S.minTime ? S.minTime(curItem().row) : 0);
+  readyAt = shownAt + need * 1000;
+  startTimer();
+  window.scrollTo({top:0});
+  if (S.onShow) S.onShow();
+}
+function stripUnsure(n){ return n.replace(/^UNSURE\s*[-:·]?\s*/i, ""); }
+function noteValue(){ const n = $("note").value.trim(); return $("unsure").checked ? ("UNSURE" + (n ? " - " + n : "")) : n; }
+function storeNote(){
+  if (!S || !S.items[S.idx]) return;
+  const a = curAns(); if (!a) return;
+  const v = noteValue(); if (a.note !== v){ a.note = v; if (S.persist) S.persist(); }
+}
+
+function minTimeFor(row){
+  const len = (row.text || "").length + (row.root_text || "").length + (row.parent_text || "").length + (row.prev_text || "").length;
+  return Math.min(12, Math.max(4, Math.round(3 + len / 110)));
+}
+function startTimer(){
+  stopTimer();
+  const tick = () => {
+    const left = readyAt - Date.now();
+    $("answerPanel").classList.toggle("waiting", left > 0);
+    $("timerLine").textContent = left > 0 ? "Read the thread first… buttons unlock in " + Math.ceil(left / 1000) + "s" : "";
+    if (left <= 0) stopTimer();
+  };
+  tick(); timerId = setInterval(tick, 250);
+}
+function stopTimer(){ if (timerId){ clearInterval(timerId); timerId = null; } }
+function tooEarly(){
+  if (Date.now() >= readyAt) return false;
+  $("answerPanel").classList.remove("shake"); void $("answerPanel").offsetWidth; $("answerPanel").classList.add("shake");
+  toast("Pehle poora thread padho (" + Math.ceil((readyAt - Date.now()) / 1000) + "s)"); return true;
+}
+
+const AV_COLORS = ["#0b5d63","#6b4fa0","#b5562c","#2f6db3","#8a6d1f","#a33d6a","#3d7a3a","#55606a"];
+function splitAuthor(s){ const m = String(s).match(/^\(([^)]{0,60})\)\s([\s\S]*)$/); return m ? [m[1], m[2]] : ["", String(s)]; }
+function msgRow(who, text, reply){
+  const nm = who || "Commenter", col = AV_COLORS[fnv(nm) % AV_COLORS.length];
+  const ini = (nm.replace(/^@/, "").match(/[\p{L}\p{N}]/u) || ["?"])[0].toUpperCase();
+  return '<div class="msgrow' + (reply ? " reply" : "") + '"><div class="av" style="background:' + col + '">' + esc(ini) + '</div><div class="bub"><div class="who">' + esc(nm) + '</div><div class="txt">' + esc(text) + "</div></div></div>";
+}
+function renderItem(){
+  const it = curItem(), r = it.row;
+  $("itemNum").textContent = S.label ? S.label(S.idx) : ("Comment " + (S.idx + 1) + " of " + S.items.length);
+  $("videoTitle").innerHTML = r.video_title ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="4" fill="#c0362c"/><path d="M10 9l5 3-5 3z" fill="#fff"/></svg>' + esc(r.video_title) : "";
+  let h = "";
+  const root = (r.root_text || "").trim(), prev = (r.prev_text || "").trim(), par = (r.parent_text || "").trim();
+  if (root){ const [w, t] = splitAuthor(root); h += '<div class="grp">Thread starts</div>' + msgRow(w, t, false); }
+  if (prev){
+    h += '<div class="grp">Earlier replies</div>';
+    prev.split("\n").forEach(line => { const m = line.match(/^([^:]{0,24}):\s?([\s\S]*)$/); h += m ? msgRow(m[1].trim(), m[2], true) : msgRow("", line, true); });
+  }
+  if (par && par !== root){ const [w, t] = splitAuthor(par); h += '<div class="grp">Replying to</div>' + msgRow(w, t, !!root); }
+  if (!root && !prev && !par) h += '<div class="ctxnone">No context: this comment starts its own thread, or stands alone.</div>';
+  $("context").innerHTML = h;
+  $("targetTxt").textContent = r.text || "(empty)";
+  renderChoice(); renderProgress(); renderFeedback();
+  $("navHint").textContent = S.navHint ? S.navHint() : "";
+}
+function renderChoice(){
+  $("btnNot").classList.toggle("sel", draft.bul === false);
+  $("btnBul").classList.toggle("sel", draft.bul === true);
+  document.querySelectorAll("#fineList .choice").forEach(b => b.classList.toggle("sel", b.dataset.fine === draft.fine));
+  document.querySelectorAll("#sevList .choice").forEach(b => b.classList.toggle("sel", b.dataset.sev === draft.sev));
+  $("fineBox").classList.toggle("disabled", draft.bul === false);
+  $("sevBox").classList.toggle("disabled", draft.bul === false || !draft.fine);
+  const a = curAns(), al = $("answerLine");
+  if (!a){ al.className = "answerline"; al.textContent = "Not answered yet"; }
+  else if (a.c === "BULLYING"){ al.className = "answerline b"; al.textContent = "Saved: Bullying · " + (FINE_INFO[a.f] ? FINE_INFO[a.f][0] : a.f) + " · " + a.s.charAt(0) + a.s.slice(1).toLowerCase(); }
+  else { al.className = "answerline n"; al.textContent = "Saved: Not bullying"; }
+}
+function renderProgress(){
+  const p = S.progress ? S.progress() : {done:Object.keys(S.answers).length, total:S.items.length};
+  $("barFill").style.width = (100 * p.done / Math.max(1, p.total)) + "%";
+  $("progTxt").textContent = p.done + " / " + p.total + (p.extra || "");
+  $("dayTxt").textContent = S.dayText ? S.dayText() : "";
+}
+function renderFeedback(){
+  const fb = $("feedback");
+  if (!S.feedback || !showingFeedback){ fb.innerHTML = ""; return; }
+  const it = curItem(), a = curAns(), k = it.key_ans;
+  const okBin = a.c === k.c, okFine = okBin && (k.c === "NOT_BULLYING" || a.f === k.f), okSev = okFine && (k.c === "NOT_BULLYING" || a.s === k.s);
+  const ans = x => x.c === "BULLYING" ? "BULLYING · " + x.f + " · " + x.s : "NOT_BULLYING";
+  fb.innerHTML = '<div class="feedback ' + (okFine ? "same" : "diff") + '"><b>' +
+    (okSev ? "Sahi ✓" : okFine ? "Right label, guideline severity differs" : okBin ? "Right that it is bullying, but a different fine label" : "Not this time") + "</b><br>" +
+    "You: " + esc(ans(a)) + "<br>Guideline answer: <b>" + esc(ans(k)) + "</b><br><i>" + esc(it.why || "") + "</i>" +
+    '<div class="small" style="margin-top:6px">' + (S.kind === "drill" && !okFine ? "This one comes back later. " : "") + "Press <kbd>Enter</kbd> for the next one.</div></div>";
+}
+
+// ---------------- answering ----------------
+function pickFine(f){ if (showingFeedback || tooEarly()) return; draft.bul = true; draft.fine = f; renderChoice(); }
+function pickSev(s){ if (showingFeedback || tooEarly()) return; if (!draft.fine){ toast("Pehle fine label chuno (1–8)"); return; } draft.sev = s; renderChoice(); commit(); }
+function saveNot(){ if (showingFeedback || tooEarly()) return; draft = {bul:false, fine:null, sev:null}; renderChoice(); commit(); }
+
+async function commit(){
+  let rec;
+  if (draft.bul === false) rec = {c:"NOT_BULLYING", f:"NONE", s:"NONE"};
+  else if (draft.bul && draft.fine && draft.sev) rec = {c:"BULLYING", f:draft.fine, s:draft.sev};
+  else { toast(draft.fine ? "Severity chuno: L, M ya H" : "N dabao, ya fine label 1–8 chuno"); return; }
+  // ---- strict guideline checks ----
+  const warn = guidelineWarning(rec, curItem().row);
+  if (warn && S.checks !== false){
+    const keep = await modal('<h3>Guideline check</h3><p>' + warn + '</p>', [["Change my answer", false, ""], ["Keep it, I'm sure", true, "primary"]]);
+    if (!keep) return;
+    rec.ovr = 1;
+  }
+  const prev = curAns();
+  rec.note = noteValue();
+  rec.sec = Math.round((Date.now() - shownAt) / 100) / 10 + (prev && prev.sec ? prev.sec : 0);
+  rec.at = new Date().toISOString();
+  rec.edits = prev ? (prev.edits || 0) + 1 : 0;
+  S.answers[curItem().key] = rec;
+  if (S.onCommit) await S.onCommit(rec, curItem(), !!prev);
+  if (S.persist) S.persist();
+  if (S.feedback){ showingFeedback = true; renderChoice(); renderProgress(); renderFeedback(); return; }
+  S.next();
+}
+function guidelineWarning(rec, row){
+  if (rec.c === "BULLYING"){
+    if ((rec.f === "THREAT" || rec.f === "SEXUAL_HARASSMENT") && rec.s === "LOW")
+      return "The guideline puts <b>threats and sexual harassment at HIGH</b>. LOW is only right if this one <i>agrees with</i> such a comment (one step lower) or is very mild. Keep <b>" + rec.f + " · LOW</b>?";
+    if ((rec.f === "SAR" || rec.f === "INSULT" || rec.f === "BODY_SHAMING") && rec.s === "HIGH")
+      return "HIGH is for <b>threats, sexual harassment, severe slurs, and calls for violence or expulsion</b>. Is this " + rec.f + " really that harmful? (Severity = harm to the target, not number of bad words.)";
+    if (rec.f === "SAR" && !(row.root_text || row.parent_text || row.prev_text) && (row.text || "").length < 25)
+      return "SAR needs sarcasm that <b>humiliates a person</b>. This short comment has no context: who is being mocked? Sarcasm about a situation is NOT_BULLYING.";
+  } else {
+    const t = (row.text || "").trim().toLowerCase();
+    const agree = (/^(?:💯|👍|👏)/.test(t) || /^(?:sahi|sach|right|true|correct|exactly|bilkul|haan|yes|same|agreed?|well said|ekdum)\b/.test(t)) && t.length <= 40;
+    if (agree && (row.parent_text || row.prev_text))
+      return "This looks like an <b>agreement reply</b>. The guideline says agreement replies take the label of the comment they agree with. Did you check whether that comment was abusive?";
+  }
+  return null;
+}
+
+// ---------------- navigation & keys ----------------
+$("btnNot").onclick = saveNot;
+$("btnBul").onclick = () => { if (showingFeedback || tooEarly()) return; draft.bul = true; renderChoice(); };
+$("prevItem").onclick = () => S.back ? S.back() : goItem(S.idx - 1);
+$("nextItem").onclick = () => { if (showingFeedback){ S.next(); return; } if (S.fwd) S.fwd(); else goItem(S.idx + 1); };
+$("submitTest").onclick = () => S.submit && S.submit();
+$("exportBtn").onclick = () => S.exportFn && S.exportFn();
+$("homeBtn").onclick = () => { storeNote(); if (S.persist) S.persist(); home(); };
+$("guideBtn").onclick = () => $("guide").classList.toggle("open");
+$("guideClose").onclick = () => $("guide").classList.remove("open");
+$("note").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") e.target.blur(); });
+$("note").addEventListener("blur", storeNote);
+$("unsure").addEventListener("change", storeNote);
+
+document.addEventListener("keydown", e => {
+  if (isModalOpen()) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s"){ e.preventDefault(); if (S && S.exportFn && !$("lab").classList.contains("hidden")) S.exportFn(); return; }
+  if ($("lab").classList.contains("hidden")){ if (e.key === "Escape") $("guide").classList.remove("open"); return; }
+  const tag = (document.activeElement && document.activeElement.tagName) || "";
+  if (tag === "INPUT" && document.activeElement.type !== "checkbox" || tag === "TEXTAREA") return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key;
+  if (showingFeedback){ if (k === "Enter" || k === "ArrowRight" || k === " "){ e.preventDefault(); S.next(); } return; }
+  if (k >= "1" && k <= "8"){ pickFine(FINE[+k - 1]); return; }
+  switch (k.toLowerCase()){
+    case "n": case "0": saveNot(); break;
+    case "b": if (!tooEarly()){ draft.bul = true; renderChoice(); } break;
+    case "l": pickSev("LOW"); break;
+    case "m": pickSev("MEDIUM"); break;
+    case "h": pickSev("HIGH"); break;
+    case "enter": e.preventDefault();
+      if (draft.bul === false || (draft.bul && draft.fine && draft.sev)){ if (!tooEarly()) commit(); }
+      else if (curAns() && draft.bul === null) { if (S.fwd) S.fwd(); else goItem(S.idx + 1); }
+      else toast(draft.fine ? "Severity chuno: L, M ya H" : draft.bul ? "Fine label chuno (1–8)" : "N = not bullying, 1–8 = bullying label");
+      break;
+    case "arrowleft": $("prevItem").click(); break;
+    case "arrowright": $("nextItem").click(); break;
+    case "u": e.preventDefault(); $("unsure").checked = !$("unsure").checked; storeNote(); toast($("unsure").checked ? "Marked UNSURE" : "UNSURE removed"); break;
+    case "t": e.preventDefault(); $("note").focus(); break;
+    case "g": $("guide").classList.toggle("open"); break;
+    case "escape": $("guide").classList.remove("open"); break;
+  }
+});
+window.addEventListener("beforeunload", () => { storeNote(); save(); });
+
+// =====================================================================
+// STAGE 2: worked examples
+// =====================================================================
+function synthRow(x){ return {video_title:x.ctx.video || "", root_text:x.ctx.root || "", parent_text:x.ctx.parent || "", prev_text:"", text:x.text}; }
+function keyAns(x){ return {c:x.c, f:x.f || "NONE", s:x.s || "NONE"}; }
+function startExamples(){
+  const items = EXAMPLES.map((x, i) => ({key:"ex" + i, row:synthRow(x), key_ans:keyAns(x), why:x.why}));
+  openLab({kind:"examples", title:"Worked examples", badge:"say your answer first, then check", items, idx:0, answers:P.examples.ans,
+    feedback:true, checks:false, minTime:() => 2,
+    persist:save,
+    next(){ const nxt = items.findIndex(it => !P.examples.ans[it.key]);
+      if (nxt === -1){ P.examples.done = true; logEvent("examples done"); save(); doneStage("Worked examples done", "Next: the training drill, 16 comments with instant feedback."); }
+      else goItem(nxt); }
+  });
+}
+function doneStage(title, text){
+  show(`<div class="wrap"><div class="panel"><h2>${esc(title)} ✓</h2><p>${text}</p><button class="btn primary" id="h" type="button">Back to steps</button></div></div>`);
+  $("h").onclick = home;
+}
+
+// =====================================================================
+// STAGE 3: training drill (mastery: wrong ones return)
+// =====================================================================
+function startDrill(){
+  const base = DRILL.map((x, i) => ({key:"dr" + i, row:synthRow(x), key_ans:keyAns(x), why:x.why}));
+  const order = shuffle(base, fnv(P.name + "drill"));
+  const pending = order.filter(it => !(P.drill.ans[it.key] && P.drill.ans[it.key].right));
+  if (!pending.length){ P.drill.done = true; save(); }
+  const items = pending.length ? pending.slice() : order.slice();
+  const answers = {};
+  openLab({kind:"drill", title:"Training drill", badge:"instant feedback", items, idx:0, answers,
+    feedback:true, minTime:() => 3, persist:save,
+    progress:() => ({done:Object.values(P.drill.ans).filter(a => a.right).length, total:DRILL.length}),
+    label:i => "Practice comment " + (i + 1),
+    onCommit(rec, it){
+      const k = it.key_ans, right = rec.c === k.c && (k.c === "NOT_BULLYING" || rec.f === k.f);
+      const base = it.orig || it.key;
+      if (!(base in P.drill.first)) P.drill.first[base] = right;
+      P.drill.ans[base] = {right};
+      if (!right){ const copy = {key:base + "_r" + Date.now(), row:it.row, key_ans:it.key_ans, why:it.why, orig:base}; items.push(copy); }
+    },
+    next(){
+      const nxt = items.findIndex((it, i) => i > S.idx && !answers[it.key]);
+      if (nxt === -1){
+        P.drill.done = true; logEvent("drill done"); save();
+        const first = Object.values(P.drill.first).filter(Boolean).length;
+        doneStage("Training drill done", "First-try score: <b>" + first + " / " + DRILL.length + "</b>. " +
+          (first < passMark(DRILL.length) ? "Below 80% on the first try: re-read the guideline (especially SAR, agreement replies and banter) before the test." : "Good. You're ready for the qualification test.") +
+          "<br><br>The test has 40 real comments and gives <b>no hints</b>. You need " + passMark(40) + " of 40 right on BULLYING vs NOT_BULLYING.");
+      } else goItem(nxt);
+    }
+  });
+}
+
+// =====================================================================
+// STAGE 4: qualification test
+// =====================================================================
+function qualEntry(){
+  const q = P.qual, last = q.attempts[q.attempts.length - 1];
+  if (q.status === "excluded"){ qualResult(); return; }
+  if (q.status === "passed"){ qualResult(); return; }
+  if (last && !last.finished){ runQual(); return; }
+  if (q.status === "failed" && !q.retryCode){
+    show(`<div class="wrap"><div class="panel"><h2>Retry needs Dipanshu</h2>
+      <p>Your first attempt was below the pass mark. Before the retry:</p>
+      <ol class="tight"><li>Re-read the whole guideline (button below).</li><li>Talk through your misses with Dipanshu.</li><li>Enter the RETRY code Dipanshu gives you.</li></ol>
+      <div class="row"><button class="btn" id="gl" type="button">Open guideline</button><button class="btn" id="res" type="button">See my misses</button></div>
+      <div class="row" style="margin-top:12px"><input type="text" id="code" placeholder="RETRY code" style="max-width:200px"><button class="btn primary" id="cb" type="button">Unlock retry</button></div>
+      <p><button class="btn" id="h" type="button">Back</button></p></div></div>`);
+    $("gl").onclick = () => $("guide").classList.add("open"); $("res").onclick = qualResult; $("h").onclick = home;
+    $("cb").onclick = () => { if ($("code").value.trim().toUpperCase() === unlockCode(P.name, "RETRY")){ q.retryCode = true; logEvent("retry code"); save(); qualEntry(); } else toast("Wrong code"); };
+    return;
+  }
+  const test = loadData("qual");
+  show(`<div class="wrap"><div class="panel"><h2>Qualification test ${q.attempts.length ? "(retry)" : ""}</h2>
+    <ul class="tight"><li>40 comments from the real data. Label each one as you will in the main round.</li>
+    <li><b>No hints</b> during the test. You can go back and change answers until you press Submit.</li>
+    <li>Pass: <b>${passMark(40)} of 40</b> correct on BULLYING vs NOT_BULLYING. Attempts: ${q.attempts.length} of ${MAX_ATTEMPTS} used.</li>
+    <li>Take it in one quiet sitting (about 15 minutes).</li></ul>
+    ${test ? `<div class="msg info">Test file loaded (${test.items.length} comments).</div>` : `<p>Load the test file from Dipanshu: <code>practice_test.cbq</code> (or <code>practice_set.csv</code>).</p>`}
+    <div class="row"><button class="btn" id="lf" type="button">${test ? "Load a different file" : "Load test file…"}</button>
+    <button class="btn primary" id="st" type="button" ${test ? "" : "disabled"}>Start the test</button><button class="btn" id="h" type="button">Back</button></div>
+    <div id="m"></div></div></div>`);
+  $("h").onclick = home;
+  $("lf").onclick = async () => {
+    const f = await pickFile(".cbq,.csv,text/csv"); if (!f) return;
+    try { const items = await readTestFile(f); saveData("qual", {file:f.name, items}); qualEntry(); }
+    catch(err){ $("m").innerHTML = '<div class="msg err">' + esc(err.message || err) + "</div>"; }
+  };
+  $("st").onclick = () => {
+    const t = loadData("qual");
+    q.attempts.push({n:t.items.length, started:new Date().toISOString(), finished:null, answers:{}, order:shuffle(t.items.map(x => x.comment_id), fnv(P.name + "q" + q.attempts.length)), file:t.file});
+    if (q.status === "failed") q.retryCode = false;
+    logEvent("test attempt " + q.attempts.length + " started"); save(); runQual();
+  };
+}
+async function readTestFile(f){
+  const text = await f.text();
+  if (text.trim().startsWith("CBQ1:")){ const o = unseal(text); return o.items; }
+  const {header, data} = parseCSV(text);
+  if (!header.includes("text") || !header.includes("comment_id")) throw new Error("This file needs comment_id and text columns.");
+  const kc = header.includes("key_context_label") ? "key_" : "";
+  if (!header.includes(kc + "context_label")) throw new Error("No answer key in this file (context_label column). Use practice_set.csv or the sealed practice_test.cbq.");
+  return data.map(r => ({comment_id:r.comment_id, video_title:r.video_title || "", root_text:r.root_text || "", parent_text:r.parent_text || "", prev_text:r.prev_text || "", text:r.text,
+    key:{c:(r[kc + "context_label"] || "").toUpperCase(), f:(r[kc + "fine_label"] || "NONE").toUpperCase() || "NONE", s:(r[kc + "severity"] || "NONE").toUpperCase() || "NONE"}}));
+}
+function runQual(){
+  const q = P.qual, att = q.attempts[q.attempts.length - 1], t = loadData("qual");
+  if (!t){ toast("Load the test file again"); att.finished = null; q.attempts.pop(); save(); qualEntry(); return; }
+  const byId = {}; t.items.forEach(x => byId[x.comment_id] = x);
+  const items = att.order.filter(id => byId[id]).map(id => ({key:id, row:byId[id]}));
+  const first = items.findIndex(it => !att.answers[it.key]);
+  openLab({kind:"qual", title:"Qualification test", badge:"attempt " + q.attempts.length + " of " + MAX_ATTEMPTS + " · no hints", items, idx:first === -1 ? 0 : first,
+    answers:att.answers, minTime:minTimeFor, persist:save, submit:submitQual,
+    label:i => "Test comment " + (i + 1) + " of " + items.length,
+    navHint:() => "You can go back and change answers until you press Submit.",
+    exportFn:null,
+    next(){ const nxt = items.findIndex((it, i) => i > S.idx && !att.answers[it.key]); const any = items.findIndex(it => !att.answers[it.key]);
+      if (nxt !== -1) goItem(nxt); else if (any !== -1) goItem(any); else { renderProgress(); submitQual(); } }
+  });
+}
+async function submitQual(){
+  const q = P.qual, att = q.attempts[q.attempts.length - 1];
+  const left = att.order.filter(id => !att.answers[id]).length;
+  if (left){ toast(left + " comments still empty"); return; }
+  const ok = await modal("<h3>Submit the test?</h3><p>All " + att.order.length + " answered. After submitting you can't change them.</p>", [["Not yet", false], ["Submit", true, "primary"]]);
+  if (!ok) return;
+  storeNote();
+  const t = loadData("qual"), byId = {}; t.items.forEach(x => byId[x.comment_id] = x);
+  let bin = 0, fine = 0;
+  att.order.forEach(id => { const a = att.answers[id], k = byId[id].key; if (a.c === k.c){ bin++; if (a.f === k.f) fine++; } });
+  att.score = bin; att.fine = fine; att.finished = new Date().toISOString();
+  att.pass = bin >= passMark(att.n);
+  if (att.pass){ q.status = "passed"; q.passedAt = Date.now(); }
+  else q.status = q.attempts.length >= MAX_ATTEMPTS ? "excluded" : "failed";
+  logEvent("test attempt " + q.attempts.length + ": " + bin + "/" + att.n + (att.pass ? " PASS" : " FAIL"));
+  save(); qualResult(); exportPractice();
+}
+function qualResult(){
+  const q = P.qual, att = q.attempts[q.attempts.length - 1];
+  if (!att || !att.finished){ home(); return; }
+  const t = loadData("qual"), byId = {}; (t ? t.items : []).forEach(x => byId[x.comment_id] = x);
+  const misses = att.order.filter(id => byId[id] && att.answers[id].c !== byId[id].key.c);
+  let h = `<div class="wrap"><div class="panel"><div class="small">Qualification test · attempt ${q.attempts.length} of ${MAX_ATTEMPTS}</div>
+    <div class="big" style="color:${att.pass ? "var(--ok)" : "var(--bully)"}">${att.score} / ${att.n}</div>
+    <p>BULLYING vs NOT_BULLYING correct (pass mark ${passMark(att.n)}). Same fine label too: ${att.fine} / ${att.n}.</p>`;
+  if (q.status === "passed") h += `<div class="msg ok"><b>Qualified!</b> The main round opens tomorrow, after the calibration meeting. If Dipanshu says start today, enter the START code on the home screen.</div>`;
+  else if (q.status === "failed") h += `<div class="msg warn">Below the pass mark. Re-read the guideline, talk through your misses with Dipanshu, then enter Dipanshu's RETRY code for your second (last) attempt.</div>`;
+  else if (q.status === "excluded") h += `<div class="msg err">Below the pass mark on both attempts, so you can't join the main round this time. Thank you for your time. Please send your practice file to Dipanshu.</div>`;
+  h += `<div class="row" style="margin-top:12px"><button class="btn primary" id="ex" type="button">Download practice_${esc(P.name)}.csv</button><button class="btn" id="h" type="button">Back to steps</button></div>
+    <p class="small">Send this file to Dipanshu. It goes in the dataset folder for the calibration meeting.</p></div>`;
+  if (misses.length && t){
+    h += `<div class="panel"><h2>Comments you got wrong (${misses.length})</h2><p class="small">Discuss these with Dipanshu. The answer key isn't shown here on purpose.</p><table class="t"><tr><th>#</th><th>Comment</th><th>You said</th></tr>` +
+      misses.map(id => `<tr><td>${att.order.indexOf(id) + 1}</td><td>${esc((byId[id].text || "").slice(0, 160))}</td><td>${esc(att.answers[id].c === "BULLYING" ? att.answers[id].f : "NOT_BULLYING")}</td></tr>`).join("") + "</table></div>";
+  }
+  show(h + "</div>");
+  $("ex").onclick = exportPractice; $("h").onclick = home;
+}
+function exportPractice(){
+  const q = P.qual, att = q.attempts[q.attempts.length - 1]; if (!att) return;
+  const rows = att.order.filter(id => att.answers[id]).map(id => { const a = att.answers[id];
+    return {comment_id:id, context_label:a.c, fine_label:a.f, severity:a.s, note:a.note || "", seconds:a.sec, answered_at:a.at,
+            attempt:q.attempts.length, score:att.score == null ? "" : att.score + "/" + att.n,
+            result:q.status, attempt1_score:q.attempts[0] && q.attempts[0].finished ? q.attempts[0].score + "/" + q.attempts[0].n : "", tool_version:TOOL_VERSION}; });
+  download("practice_" + P.name + ".csv", toCSV(["comment_id","context_label","fine_label","severity","note","seconds","answered_at","attempt","score","result","attempt1_score","tool_version"], rows));
+  toast("Downloaded practice_" + P.name + ".csv");
+}
+
+// =====================================================================
+// STAGE 5: main annotation
+// =====================================================================
+function mainCountOriginal(){ if (!P.main) return 0; return Object.keys(P.main.answers).length; }
+function unexported(){ return P.main ? Math.max(0, mainCountOriginal() + Object.keys(P.main.repeats).length - (P.main.lastExportCount || 0)) : 0; }
+
+function mainEntry(){
+  const data = loadData("main");
+  if (!P.main || !data){
+    show(`<div class="wrap"><div class="panel"><h2>Main annotation</h2>
+      <p>Load <code>agreement_blind.csv</code> from Dipanshu. You only need to do this once: the comments are then kept in this browser.</p>
+      <p class="small">Moving to another computer? Load <code>agreement_blind.csv</code> here, then your last <code>annotations_${esc(P.name)}.csv</code> to continue.</p>
+      <div class="row"><button class="btn primary" id="lf" type="button">Load agreement_blind.csv…</button><button class="btn" id="h" type="button">Back</button></div><div id="m"></div></div></div>`);
+    $("h").onclick = home;
+    $("lf").onclick = async () => {
+      const f = await pickFile(".csv,text/csv"); if (!f) return;
+      const {header, data} = parseCSV(await f.text());
+      const m = $("m");
+      if (/agreement_key/i.test(f.name) || ["context_label","fine_label","standalone_label"].some(c => header.includes(c))){ m.innerHTML = '<div class="msg err">This file contains model labels. The main round must be blind: load <code>agreement_blind.csv</code>.</div>'; return; }
+      if (!header.includes("item") || !header.includes("text")){ m.innerHTML = '<div class="msg err">This file needs <code>item</code> and <code>text</code> columns. Is it agreement_blind.csv?</div>'; return; }
+      const rows = data.map(r => ({item:r.item, comment_id:r.comment_id || "", video_title:r.video_title || "", root_text:r.root_text || "", parent_text:r.parent_text || "", prev_text:r.prev_text || "", text:r.text || ""}));
+      try { saveData("main", {file:f.name, rows}); } catch(e){ m.innerHTML = '<div class="msg err">Browser storage is full. Close other tabs of this tool and try again.</div>'; return; }
+      initMain(f.name, rows); mainEntry();
+    };
+    return;
+  }
+  resumeMain(data.rows);
+}
+function initMain(file, rows){
+  const seed = fnv(P.name + "|main");
+  const r = mulberry(seed), n = rows.length, nRep = Math.round(n * REPEAT_SHARE);
+  // queue: items in file order, with hidden repeats inserted 60-150 positions after the original
+  const repIdx = shuffle(rows.map((_, i) => i).filter(i => i < n - 60), seed).slice(0, nRep);
+  const queue = rows.map(x => ({k:x.item, rep:0}));
+  repIdx.sort((a, b) => b - a).forEach(i => { const pos = Math.min(queue.length, i + 60 + Math.floor(r() * 90)); queue.splice(pos, 0, {k:rows[i].item, rep:1}); });
+  P.main = {file, nItems:n, queue, pos:0, answers:{}, repeats:{}, days:{}, sitting:null, sittingNo:0, breakUntil:0,
+            midUnlocked:false, lastExportCount:0, lastExportAt:null, lastExportDay:null, finished:false, nudges:{}, recent:[]};
+  logEvent("main round started"); save();
+}
+function resumeMain(rows){
+  const m = P.main, byItem = {}; rows.forEach(x => byItem[x.item] = x);
+  const items = m.queue.map((q, i) => ({key:(q.rep ? "R:" : "") + q.k, row:byItem[q.k], q}));
+  const answers = new Proxy({}, {
+    get:(o, key) => typeof key === "string" ? (key.startsWith("R:") ? m.repeats[key.slice(2)] : m.answers[key]) : undefined,
+    set:(o, key, v) => { if (typeof key !== "string") return true; if (key.startsWith("R:")) m.repeats[key.slice(2)] = v; else m.answers[key] = v; return true; },
+    has:(o, key) => typeof key === "string" && key.startsWith("R:") ? key.slice(2) in m.repeats : key in m.answers
+  });
+  const firstOpen = () => items.findIndex(it => !answers[it.key]);
+  const cfg = {kind:"main", title:"Main annotation", badge:"BLIND · " + P.name, items, answers, minTime:minTimeFor, persist:save,
+    idx:Math.max(0, firstOpen()), exportFn:exportMain,
+    label:i => "Comment " + (i + 1) + " of " + items.length,
+    progress:() => { const done = items.filter(it => answers[it.key]).length; return {done, total:items.length}; },
+    dayText:() => "Today " + (m.days[dayKey()] || 0) + " (target " + DAILY_TARGET[0] + "–" + DAILY_TARGET[1] + ", max " + DAILY_MAX + ")",
+    navHint:() => "You can go back up to " + BACK_LIMIT + " answers in this sitting.",
+    canGo(i){
+      if (answers[items[i].key] === undefined) return i === firstOpen() || i <= S.idx; // only the next empty one
+      const behind = items.slice(i, firstOpen() === -1 ? items.length : firstOpen()).filter(it => answers[it.key]).length;
+      const a = answers[items[i].key];
+      if (behind > BACK_LIMIT || !m.sitting || new Date(a.at).getTime() < m.sitting.start){ toast("Older answers are locked (guideline: no going back to change earlier answers)"); return false; }
+      return true;
+    },
+    fwd(){ const f = firstOpen(); if (S.idx + 1 < items.length && (answers[items[S.idx + 1].key] || S.idx + 1 === f)) goItem(S.idx + 1); },
+    onShow(){ gateMain(); },
+    async onCommit(rec, it, wasEdit){
+      if (wasEdit) return;
+      const now = Date.now(), d = dayKey(now);
+      if (!m.sitting || now - m.sitting.last > IDLE_NEW_SITTING_MIN * 60000){ m.sittingNo++; m.sitting = {start:now, last:now, count:0, no:m.sittingNo}; }
+      m.sitting.count++; m.sitting.last = now; rec.sit = m.sittingNo;
+      m.days[d] = (m.days[d] || 0) + 1;
+      m.recent.push(rec.sec); if (m.recent.length > 12) m.recent.shift();
+      if (m.sitting.count >= SIT_MAX_ITEMS || now - m.sitting.start >= SIT_MAX_MIN * 60000){ m.breakUntil = now + BREAK_MIN * 60000; m.sitting = null; logEvent("forced break"); }
+    },
+    next(){
+      const f = firstOpen();
+      if (f === -1){ m.finished = true; save(); mainDone(); return; }
+      goItem(f);
+    }
+  };
+  openLab(cfg);
+}
+// checks run each time a new main-round comment is shown
+let gating = false;
+async function gateMain(){
+  if (gating || !S || S.kind !== "main") return;
+  const m = P.main, now = Date.now(), today = dayKey(now), it = curItem();
+  if (S.answers[it.key]) return; // reviewing an old answer
+  gating = true;
+  try {
+    // 1) export reminder: answers from an earlier day not exported
+    if (unexported() && m.lastActiveDay && m.lastActiveDay !== today){
+      await modal("<h3>Export yesterday's work first</h3><p>You have " + unexported() + " answers that were never exported. Click Export and send <code>annotations_" + esc(P.name) + ".csv</code> to Dipanshu.</p>", [["Export now", true, "primary"]]);
+      exportMain();
+    }
+    m.lastActiveDay = today; save();
+    // 2) forced break
+    if (m.breakUntil > now){ breakScreen(); return; }
+    // 3) daily maximum
+    if ((m.days[today] || 0) >= DAILY_MAX){ lockedScreen("Daily maximum reached", "You've labeled " + DAILY_MAX + " comments today, the maximum. Export your file, send it to Dipanshu, and continue tomorrow."); return; }
+    // 4) mid-way check
+    if (mainCountOriginal() >= MID_AT && !m.midUnlocked){ midScreen(); return; }
+    // 5) soft nudges
+    const d = m.days[today] || 0;
+    if (d >= DAILY_TARGET[1] && !m.nudges["target" + today]){ m.nudges["target" + today] = 1; save();
+      const stop = await modal("<h3>Today's target reached 🎉</h3><p>You've done " + d + " today. The plan is " + DAILY_TARGET[0] + "–" + DAILY_TARGET[1] + " a day. Tired labeling lowers agreement, so stopping here is a good idea.</p>", [["Continue a bit", false], ["Export and stop", true, "primary"]]);
+      if (stop){ exportMain(); home(); return; } }
+    const fast = m.recent.filter(s => s < 6).length;
+    if (m.recent.length >= 10 && fast >= 8){ m.recent = []; save();
+      await modal("<h3>Thoda dheere 🙂</h3><p>Your last answers were very quick. Read the whole thread before each answer: the context often changes the label (agreement replies, sarcasm, banter).</p>", [["OK, I'll slow down", true, "primary"]]); }
+    if (m.sitting && now - m.sitting.start > 40 * 60000 && !m.nudges["sit" + m.sitting.no]){ m.nudges["sit" + m.sitting.no] = 1; save(); toast("40 minutes in this sitting. Break soon."); }
+  } finally { gating = false; }
+}
+function breakScreen(){
+  const m = P.main;
+  show(`<div class="wrap"><div class="panel" style="text-align:center"><h2>Break time ☕</h2>
+    <p>You finished a sitting (about ${SIT_MAX_ITEMS} comments or ${SIT_MAX_MIN} minutes). Take at least ${BREAK_MIN} minutes away from the screen.</p>
+    <div class="big" id="cd"></div><p class="small">At most 2 sittings a day. If you're done for today, Export and send your file to Dipanshu.</p>
+    <div class="row" style="justify-content:center"><button class="btn" id="ex" type="button">Export</button><button class="btn" id="h" type="button">Home</button><button class="btn primary" id="go" type="button" disabled>Continue</button></div></div></div>`);
+  $("ex").onclick = exportMain; $("h").onclick = home; $("go").onclick = mainEntry;
+  const tick = () => { const left = m.breakUntil - Date.now(); if (!$("cd")){ clearInterval(iv); return; }
+    $("cd").textContent = left > 0 ? fmtMin(left) : "Done"; $("go").disabled = left > 0; if (left <= 0) clearInterval(iv); };
+  const iv = setInterval(tick, 500); tick();
+}
+function lockedScreen(title, text){
+  show(`<div class="wrap"><div class="panel"><h2>${esc(title)}</h2><p>${text}</p><div class="row"><button class="btn primary" id="ex" type="button">Export</button><button class="btn" id="h" type="button">Home</button></div></div></div>`);
+  $("ex").onclick = exportMain; $("h").onclick = home;
+}
+function midScreen(){
+  show(`<div class="wrap"><div class="panel"><h2>Mid-way check (${MID_AT} done)</h2>
+    <ol class="tight"><li>Click <b>Export</b> and send <code>annotations_${esc(P.name)}.csv</code> to Dipanshu.</li>
+    <li>Dipanshu checks everyone's files and gives general feedback (for example "re-read the SAR rule"). Nobody is told the answer for a specific comment, and answers 1 to ${MID_AT} stay as they are.</li>
+    <li>Enter the MID code Dipanshu gives you to continue.</li></ol>
+    <div class="row"><button class="btn primary" id="ex" type="button">Export</button><button class="btn" id="gl" type="button">Re-read guideline</button></div>
+    <div class="row" style="margin-top:12px"><input type="text" id="code" placeholder="MID code" style="max-width:200px"><button class="btn" id="cb" type="button">Continue</button><button class="btn" id="h" type="button">Home</button></div></div></div>`);
+  $("ex").onclick = exportMain; $("h").onclick = home; $("gl").onclick = () => $("guide").classList.add("open");
+  $("cb").onclick = () => { if ($("code").value.trim().toUpperCase() === unlockCode(P.name, "MID")){ P.main.midUnlocked = true; logEvent("mid code"); save(); mainEntry(); } else toast("Wrong code"); };
+}
+function mainDone(){
+  const m = P.main;
+  const unsure = Object.values(m.answers).filter(a => /UNSURE/i.test(a.note || "")).length;
+  show(`<div class="wrap"><div class="panel"><h2>All ${m.nItems} comments done 🎉</h2>
+    <p>Click <b>Export</b> and send <code>annotations_${esc(P.name)}.csv</code> to Dipanshu. That's your final file.</p>
+    <p class="small">${unsure} marked UNSURE. Please don't discuss items with the other annotators until all four have sent their final files.</p>
+    <div class="row"><button class="btn primary" id="ex" type="button">Export final file</button><button class="btn" id="h" type="button">Home</button></div></div></div>`);
+  $("ex").onclick = exportMain; $("h").onclick = home;
+}
+function exportMain(){
+  const m = P.main; if (!m) return;
+  storeNote();
+  const data = loadData("main"), order = {}; (data ? data.rows : []).forEach((x, i) => order[x.item] = i);
+  const rows = Object.keys(m.answers).sort((a, b) => (order[a] ?? 1e9) - (order[b] ?? 1e9)).map(item => {
+    const a = m.answers[item], rp = m.repeats[item], src = data ? data.rows[order[item]] : null;
+    return {item, comment_id:src ? src.comment_id : "", context_label:a.c, fine_label:a.f, severity:a.s, note:a.note || "",
+            seconds:a.sec, answered_at:a.at, sitting:a.sit || "", edits:a.edits || 0, rule_override:a.ovr ? 1 : 0,
+            repeat_context_label:rp ? rp.c : "", repeat_fine_label:rp ? rp.f : "", repeat_severity:rp ? rp.s : "",
+            annotator:P.name, tool_version:TOOL_VERSION};
+  });
+  download("annotations_" + P.name + ".csv", toCSV(["item","comment_id","context_label","fine_label","severity","note","seconds","answered_at","sitting","edits","rule_override",
+    "repeat_context_label","repeat_fine_label","repeat_severity","annotator","tool_version"], rows));
+  m.lastExportCount = rows.length + Object.keys(m.repeats).length; m.lastExportAt = Date.now(); m.lastExportDay = dayKey(); logEvent("export " + rows.length); save();
+  toast("Downloaded annotations_" + P.name + ".csv (" + rows.length + " answers)");
+  if (!$("lab").classList.contains("hidden")) renderProgress();
+}
+
+// =====================================================================
+// ADMIN (Dipanshu)
+// =====================================================================
+async function adminLogin(){
+  show(`<div class="wrap"><div class="panel"><h2>Admin login: Dipanshu Mishra</h2><label class="field" for="pin">Admin PIN</label>
+    <div class="row"><input type="password" id="pin" style="max-width:240px"><button class="btn primary" id="ok" type="button">Open</button><button class="btn" id="h" type="button">Back</button></div></div></div>`);
+  $("pin").focus();
+  const ok = () => { if (pinHash($("pin").value) === (localStorage.getItem(LS + "pin") || PIN_HASH)) admin(); else toast("Wrong PIN"); };
+  $("ok").onclick = ok; $("pin").addEventListener("keydown", e => { if (e.key === "Enter") ok(); }); $("h").onclick = startScreen;
+}
+function admin(){
+  show(`<div class="wrap"><h1>Admin page</h1><p class="sub">Dipanshu Mishra (admin). Codes, sealed test file and quality report. Don't share this page or the PIN.</p>
+    <div class="panel"><h2>1. Unlock codes</h2>
+      <div class="row"><input type="text" id="an" placeholder="annotator name, e.g. rahul" style="max-width:260px"><button class="btn primary" id="gen" type="button">Make codes</button></div>
+      <div id="codes"></div>
+      <p class="small">START: opens the main round on the same day as passing the test (normally it opens the next day, after the calibration meeting). RETRY: second test attempt, after you've discussed the misses. MID: continue after the ${MID_AT}-comment mid-way check.</p></div>
+    <div class="panel"><h2>2. Sealed test file</h2>
+      <p>Annotators can open <code>practice_set.csv</code> in Excel and see the answers. Make a sealed copy and send only that.</p>
+      <p class="small">Uses the columns <code>key_context_label</code>, <code>key_fine_label</code>, <code>key_severity</code> if you add them with your hand-checked answers; otherwise the model's <code>context_label</code>, <code>fine_label</code>, <code>severity</code>.</p>
+      <button class="btn primary" id="seal" type="button">Load practice_set.csv → download practice_test.cbq</button><div id="sm"></div></div>
+    <div class="panel"><h2>3. Quality report (mid-way and final check)</h2>
+      <p>Load one or more <code>annotations_*.csv</code> files.</p>
+      <button class="btn primary" id="rep" type="button">Load annotation files…</button><div id="rm"></div></div>
+    <div class="panel"><h2>4. Change admin PIN</h2><p class="small">Saved in this browser only. Annotators never need the PIN.</p>
+      <div class="row"><input type="password" id="np" placeholder="new PIN (6+ characters)" style="max-width:260px"><button class="btn" id="npb" type="button">Save PIN</button></div></div>
+    <button class="btn" id="h" type="button">Back</button></div>`);
+  $("h").onclick = startScreen;
+  $("npb").onclick = () => { const v = $("np").value; if (v.length < 6){ toast("At least 6 characters"); return; } localStorage.setItem(LS + "pin", pinHash(v)); $("np").value = ""; toast("PIN changed"); };
+  $("gen").onclick = () => { const n = cleanName($("an").value); if (!n) return;
+    $("codes").innerHTML = '<table class="t"><tr><th>Purpose</th><th>Code for ' + esc(n) + "</th></tr>" + ["START","RETRY","MID"].map(p => "<tr><td>" + p + "</td><td><code style='font-size:16px'>" + unlockCode(n, p) + "</code></td></tr>").join("") + "</table>"; };
+  $("seal").onclick = async () => {
+    const f = await pickFile(".csv,text/csv"); if (!f) return;
+    try { const items = await readTestFile(f);
+      const bad = items.filter(x => !["BULLYING","NOT_BULLYING"].includes(x.key.c)).length;
+      if (bad) throw new Error(bad + " rows have no valid key (BULLYING / NOT_BULLYING).");
+      download("practice_test.cbq", seal({created:new Date().toISOString(), source:f.name, items}), "text/plain");
+      const nb = items.filter(x => x.key.c === "BULLYING").length;
+      $("sm").innerHTML = '<div class="msg ok">Made practice_test.cbq: ' + items.length + " comments (" + nb + " bullying in the key). Send this file to the annotators instead of practice_set.csv.</div>";
+    } catch(err){ $("sm").innerHTML = '<div class="msg err">' + esc(err.message || err) + "</div>"; }
+  };
+  $("rep").onclick = async () => {
+    const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".csv"; inp.multiple = true;
+    inp.onchange = async () => {
+      const files = Array.from(inp.files); const sets = {};
+      for (const f of files){ const {data} = parseCSV(await f.text()); sets[f.name.replace(/^annotations_|\.csv$/g, "")] = data; }
+      $("rm").innerHTML = qualityReport(sets);
+    };
+    inp.click();
+  };
+}
+function qualityReport(sets){
+  const names = Object.keys(sets);
+  let h = '<table class="t"><tr><th>Annotator</th><th>Answered</th><th>% BULLYING</th><th>% HIGH (of bullying)</th><th>Median sec</th><th>Under 5 s</th><th>UNSURE</th><th>Rule overrides</th><th>Repeat consistency</th><th>Days</th></tr>';
+  const pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "–";
+  names.forEach(n => {
+    const d = sets[n], b = d.filter(r => r.context_label === "BULLYING");
+    const secs = d.map(r => parseFloat(r.seconds)).filter(x => !isNaN(x));
+    const reps = d.filter(r => r.repeat_context_label);
+    const same = reps.filter(r => r.repeat_context_label === r.context_label).length;
+    const days = new Set(d.map(r => (r.answered_at || "").slice(0, 10)).filter(Boolean)).size;
+    h += "<tr><td><b>" + esc(n) + "</b></td><td>" + d.length + "</td><td>" + pct(b.length, d.length) + "</td><td>" + pct(b.filter(r => r.severity === "HIGH").length, b.length) +
+      "</td><td>" + (secs.length ? median(secs).toFixed(1) : "–") + "</td><td>" + pct(secs.filter(s => s < 5).length, secs.length) + "</td><td>" + d.filter(r => /UNSURE/i.test(r.note || "")).length +
+      "</td><td>" + d.filter(r => r.rule_override === "1").length + "</td><td>" + (reps.length ? same + "/" + reps.length : "–") + "</td><td>" + days + "</td></tr>";
+  });
+  h += "</table>";
+  if (names.length >= 2){
+    h += '<h3>Pairwise agreement on BULLYING vs NOT (common items)</h3><table class="t"><tr><th>Pair</th><th>Common</th><th>Agreement</th><th>Cohen\'s kappa</th></tr>';
+    for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++){
+      const A = {}; sets[names[i]].forEach(r => A[r.item] = r.context_label);
+      const pairs = sets[names[j]].filter(r => r.item in A).map(r => [A[r.item], r.context_label]);
+      const n = pairs.length; if (!n) continue;
+      const po = pairs.filter(p => p[0] === p[1]).length / n;
+      const pa = pairs.filter(p => p[0] === "BULLYING").length / n, pb = pairs.filter(p => p[1] === "BULLYING").length / n;
+      const pe = pa * pb + (1 - pa) * (1 - pb), k = pe < 1 ? (po - pe) / (1 - pe) : 1;
+      h += "<tr><td>" + esc(names[i]) + " vs " + esc(names[j]) + "</td><td>" + n + "</td><td>" + Math.round(100 * po) + "%</td><td>" + k.toFixed(2) + "</td></tr>";
+    }
+    h += "</table><p class='small'>Quick check only. The full results (Fleiss, multi-class, severity, CIs) come from agreement_kappa4_cell.py.</p>";
+  }
+  h += "<p class='small'>Watch for: a very different % BULLYING or % HIGH from the others, many answers under 5 seconds, low repeat consistency (the same comment answered differently the second time).</p>";
+  return h;
+}
+
+// restore main answers from an exported file (another computer)
+async function restoreFromFile(){
+  const f = await pickFile(".csv,text/csv"); if (!f) return;
+  const {header, data} = parseCSV(await f.text());
+  if (!header.includes("item") || !header.includes("context_label")){ toast("Not an annotations file"); return; }
+  const m = P.main; let n = 0;
+  data.forEach(r => { if (!r.context_label) return;
+    m.answers[r.item] = {c:r.context_label, f:r.fine_label || "NONE", s:r.severity || "NONE", note:r.note || "", sec:parseFloat(r.seconds) || 0, at:r.answered_at || new Date().toISOString(), sit:r.sitting || "", edits:+r.edits || 0, ovr:r.rule_override === "1" ? 1 : 0};
+    if (r.repeat_context_label) m.repeats[r.item] = {c:r.repeat_context_label, f:r.repeat_fine_label || "NONE", s:r.repeat_severity || "NONE", note:"", sec:0, at:r.answered_at};
+    n++; });
+  if (n >= MID_AT && data.length) m.midUnlocked = m.midUnlocked || n > MID_AT;
+  m.lastExportCount = mainCountOriginal() + Object.keys(m.repeats).length; logEvent("restored " + n + " from file"); save();
+  toast("Restored " + n + " answers"); home();
+}
+// expose restore on the home screen when the main round is open
+const _home = home;
+home = function(){
+  _home();
+  const st = stageState();
+  if (st[4].open && P.main){
+    const wrap = document.querySelector("#app .wrap");
+    const div = document.createElement("div"); div.className = "panel";
+    div.innerHTML = '<h2>Main round tools</h2><div class="row"><button class="btn" id="exH" type="button">Export annotations_' + esc(P.name) + '.csv</button><button class="btn" id="rsH" type="button">Continue from an exported file…</button></div>';
+    wrap.appendChild(div); $("exH").onclick = exportMain; $("rsH").onclick = restoreFromFile;
+  }
+};
+
+startScreen();
+})();
+</script>
+</body>
+</html>
