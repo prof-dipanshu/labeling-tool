@@ -841,10 +841,25 @@ function tooEarly(){
 
 const AV_COLORS = ["#0b5d63","#6b4fa0","#b5562c","#2f6db3","#8a6d1f","#a33d6a","#3d7a3a","#55606a"];
 function splitAuthor(s){ const m = String(s).match(/^\(([^)]{0,60})\)\s([\s\S]*)$/); return m ? [m[1], m[2]] : ["", String(s)]; }
+// commenter names are never shown: each thread gets "Commentator 1, 2, ..." (same person = same number)
+let ANON = null;
+function makeAnon(){
+  const map = {}, full = {}; let n = 0;
+  const key = s => String(s || "").replace(/^@/, "").trim().toLowerCase().slice(0, 20).trim();
+  return {
+    label(who){ const k = key(who); if (!k) return ++n;
+      if (!(k in map)){ map[k] = ++n; } const f = String(who).replace(/^@/, "").trim(); if (!full[k] || f.length > full[k].length) full[k] = f; return map[k]; },
+    scrub(text){
+      let t = String(text || "");
+      Object.keys(full).sort((a, b) => full[b].length - full[a].length).forEach(k => {
+        const re = new RegExp("@" + full[k].replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"); t = t.replace(re, "@Commentator " + map[k]); });
+      return t.replace(/@(?!Commentator \d)[^\s@,.!?:;]+/g, "@user");
+    }
+  };
+}
 function msgRow(who, text, reply){
-  const nm = who || "Commenter", col = AV_COLORS[fnv(nm) % AV_COLORS.length];
-  const ini = (nm.replace(/^@/, "").match(/[\p{L}\p{N}]/u) || ["?"])[0].toUpperCase();
-  return '<div class="msgrow' + (reply ? " reply" : "") + '"><div class="av" style="background:' + col + '">' + esc(ini) + '</div><div class="bub"><div class="who">' + esc(nm) + '</div><div class="txt">' + esc(text) + "</div></div></div>";
+  const num = ANON.label(who), col = AV_COLORS[(num - 1) % AV_COLORS.length];
+  return '<div class="msgrow' + (reply ? " reply" : "") + '"><div class="av" style="background:' + col + '">' + num + '</div><div class="bub"><div class="who">Commentator ' + num + '</div><div class="txt">' + esc(ANON.scrub(text)) + "</div></div></div>";
 }
 function renderItem(){
   const it = curItem(), r = it.row;
@@ -852,6 +867,11 @@ function renderItem(){
   $("videoTitle").innerHTML = r.video_title ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="4" fill="#c0362c"/><path d="M10 9l5 3-5 3z" fill="#fff"/></svg>' + esc(r.video_title) : "";
   let h = "";
   const root = (r.root_text || "").trim(), prev = (r.prev_text || "").trim(), par = (r.parent_text || "").trim();
+  ANON = makeAnon();
+  // register every name first so @mentions in any text can be replaced
+  if (root) ANON.label(splitAuthor(root)[0]);
+  if (prev) prev.split("\n").forEach(line => { const m = line.match(/^([^:]{0,24}):\s?/); if (m) ANON.label(m[1].trim()); });
+  if (par) ANON.label(splitAuthor(par)[0]);
   if (root){ const [w, t] = splitAuthor(root); h += '<div class="grp">Thread starts</div>' + msgRow(w, t, false); }
   if (prev){
     h += '<div class="grp">Earlier replies</div>';
@@ -860,7 +880,7 @@ function renderItem(){
   if (par && par !== root){ const [w, t] = splitAuthor(par); h += '<div class="grp">Replying to</div>' + msgRow(w, t, !!root); }
   if (!root && !prev && !par) h += '<div class="ctxnone">No context: this comment starts its own thread, or stands alone.</div>';
   $("context").innerHTML = h;
-  $("targetTxt").textContent = r.text || "(empty)";
+  $("targetTxt").textContent = ANON.scrub(r.text) || "(empty)";
   renderChoice(); renderProgress(); renderFeedback();
   $("navHint").textContent = S.navHint ? S.navHint() : "";
 }
